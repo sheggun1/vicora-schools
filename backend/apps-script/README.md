@@ -11,6 +11,7 @@ This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, da
 - Activation redemption creates the first SCHOOL_ADMIN account using the approved school's registered contact email, activates the school and its pending subscription.
 - School administrator login, logout, session validation and tenant-derived school context.
 - Platform feature catalogue management, plan creation/update, plan-feature entitlements and per-school feature grants/overrides.
+- School profile editing, school/subscription detail view and subscription lifecycle status changes, including trial and payment grace dates.
 - School admins can retrieve effective feature access for their own tenant; tenant ID is derived from the validated session.
 - Governance writes are audited with the authenticated actor, school target and reason.
 
@@ -27,10 +28,13 @@ Platform Super Admin:
 - `platform.features.list`, `platform.features.save`
 - `platform.plans.list`, `platform.plans.save`, `platform.plans.feature.set`
 - `platform.school.features.list`, `platform.school.features.set`
+- `platform.school.get`, `platform.school.update`, `platform.school.subscription.set`
 
 Feature catalogue save requires a stable lowercase featureId, name, description, category, implementationStatus and platformEnabled. A feature can be platform-enabled only when AVAILABLE; enabling it requires a verificationEvidence reference. This is an administrative assertion, not automated proof that tests passed. Only platform-enabled AVAILABLE features can be added to plans or enabled for a school.
 
-A per-school assignment requires schoolId, featureId, enabled and a reason. Source is SUPER_ADMIN_GRANT or SUPER_ADMIN_OVERRIDE. Optional startsAt/endsAt must be valid ISO-compatible dates. Explicit school disable overrides plan entitlement. Explicit grant/override may enable a platform-ready capability outside the plan. School admins cannot mutate assignments or plans.
+A per-school feature assignment requires schoolId, featureId, enabled and a reason. Source is SUPER_ADMIN_GRANT or SUPER_ADMIN_OVERRIDE. Optional startsAt/endsAt must be valid dates. Explicit school disable overrides plan entitlement. Explicit grant/override may enable a platform-ready capability outside the plan. School admins cannot mutate assignments or plans.
+
+School profile updates accept only display_name, legal_name, contact_email, contact_phone, region and timezone. Storage references and school IDs are immutable through this endpoint. Subscription status changes accept TRIAL (requires trialEndsAt), ACTIVE, PAYMENT_DUE (requires graceEndsAt), EXPIRED, SUSPENDED or CANCELLED, plus a required reason. Trial and payment grace expiry are enforced by the feature policy.
 
 ## Registry schema update
 
@@ -53,4 +57,4 @@ No Apps Script project, spreadsheet, deployment, real plan, school or credential
 
 ## Security cautions
 
-Login throttling is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Test LockService contention, PBKDF2 performance, partial-write recovery, session revocation, tenant isolation and backup/restore before production.
+Login throttling is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Sheets writes across tabs are not transactional. Test LockService contention, PBKDF2 performance, partial-write recovery, session revocation, tenant isolation and backup/restore before production.
