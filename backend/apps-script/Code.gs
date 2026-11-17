@@ -938,6 +938,7 @@ function approveTenantScore_(principal,id){
 }
 function getTenantReportSummary_(principal){
  requireSchoolAdmin_(principal);
+ ['student_records','staff_records','academic_setup','assessment_results','fees_finance'].forEach(id=>requireSchoolFeature_(principal,id));
  const db=getTenantSpreadsheet_(principal),summary={schoolId:principal.schoolId,generatedAt:new Date().toISOString(),students:0,staff:0,classes:0,subjects:0,assessments:0,scoresPending:0,scoresApproved:0,feesScheduled:0,paymentsRecorded:0,feesAmount:0,paymentsAmount:0};
  const count=(table)=>{const sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String),del=h.indexOf('deleted_at');return v.slice(1).filter(r=>del<0||!r[del]).length;};
  summary.students=count('Students');summary.staff=count('Staff');summary.classes=count('Classes');summary.subjects=count('Subjects');summary.assessments=count('Assessments');
@@ -947,7 +948,6 @@ function getTenantReportSummary_(principal){
  fv.slice(1).filter(r=>!r[fh.indexOf('deleted_at')]).forEach(r=>{summary.feesScheduled++;summary.feesAmount+=Number(r[fh.indexOf('amount')])||0;});
  const payments=db.getSheetByName('Payments'),pv=payments.getDataRange().getValues(),ph=pv[0].map(String);
  pv.slice(1).filter(r=>!r[ph.indexOf('deleted_at')]).forEach(r=>{summary.paymentsRecorded++;if(String(r[ph.indexOf('status')]).toUpperCase()!=='VOID')summary.paymentsAmount+=Number(r[ph.indexOf('amount')])||0;});
- ['students','staff','classes','subjects','assessments','scoresPending','scoresApproved'].forEach(k=>{const feature=k==='students'?'student_records':k==='staff'?'staff_records':k==='assessments'||k.indexOf('scores')===0?'assessment_results':'academic_setup';});
  return summary;
 }
 function createTenantBackup_(principal){
