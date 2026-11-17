@@ -83,13 +83,14 @@ function listSchoolFeatureAccess_(schoolId) {
  const subscription=subRow?rowObject_(sh,subRow):null;
  const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)&&String(p.status)==='ACTIVE'):null;
  const schoolEligible=school.status==='ACTIVE'||(school.status==='PAYMENT_DUE'&&subscription&&subscription.grace_ends_at&&new Date(subscription.grace_ends_at).getTime()>Date.now());
+ const accessSubscription=schoolEligible?subscription:null;
  const entitlements=new Set((plan&&schoolEligible?(plan.features||[]):[]).filter(x=>x.included).map(x=>String(x.featureId)));
  const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
  const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
  const now=new Date(),features=listFeatureCatalogue_().map(f=>{
   const a=amap[String(f.feature_id)]||null;
   const result=evaluateFeatureAccess_({userId:'platform-view',schoolId:schoolId,sessionValidated:true},f,
-   subscription,entitlements.has(String(f.feature_id)),a,now);
+   accessSubscription,entitlements.has(String(f.feature_id)),a,now);
   return {featureId:f.feature_id,name:f.name,description:f.description,category:f.category,
    implementationStatus:f.implementation_status,platformEnabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE',
    planIncluded:entitlements.has(String(f.feature_id)),assignment:a?{enabled:a.enabled===true||String(a.enabled).toUpperCase()==='TRUE',source:a.source,startsAt:a.starts_at,endsAt:a.ends_at,reason:a.reason}:null,
