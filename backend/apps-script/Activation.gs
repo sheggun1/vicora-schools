@@ -93,7 +93,7 @@ function redeemActivationKey_(input) {
 
 function authenticateSchoolAdmin_(email,password) {
   const normalized=String(email||'').trim().toLowerCase();
-  enforceLoginRateLimit_(normalized);
+  const attemptRow=enforceLoginRateLimit_(normalized);
   const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('SchoolAdministrators');
   const values=sheet.getDataRange().getValues(),headers=values[0].map(String);
   const emailIndex=headers.indexOf('email');
@@ -104,7 +104,7 @@ function authenticateSchoolAdmin_(email,password) {
   const iterations=active?Number(match[headers.indexOf('password_iterations')]):AUTH_ITERATIONS;
   const supplied=pbkdf2_(String(password||''),salt||randomToken_(),iterations||AUTH_ITERATIONS);
   const valid=active&&constantTimeEqual_(supplied,String(match[headers.indexOf('password_hash')]));
-  recordLoginAttempt_(normalized,valid);
+  recordLoginAttempt_(normalized,valid,attemptRow);
   if(!valid) {
     appendAudit_('SCHOOL_ADMIN_LOGIN','SCHOOL_ADMIN','email','DENIED',{email:normalized});
     throw authError_('INVALID_CREDENTIALS','Email or password is incorrect.',401);
