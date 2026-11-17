@@ -10,29 +10,47 @@ This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, da
 - Approval creates a pending school, subscription and one-time 72-hour activation key; only the key hash is stored.
 - Activation redemption creates the first SCHOOL_ADMIN account using the approved school's registered contact email, activates the school and its pending subscription.
 - School administrator login, logout, session validation and tenant-derived school context.
-- Platform and school identities have separate roles; school ID is bound to the server-side session, never accepted from the client.
+- Platform feature catalogue management, plan creation/update, plan-feature entitlements and per-school feature grants/overrides.
+- School admins can retrieve effective feature access for their own tenant; tenant ID is derived from the validated session.
+- Governance writes are audited with the authenticated actor, school target and reason.
 
 ## API actions
 
-- Public application: `applications.submit`.
-- Public activation: `{"action":"activation.redeem","activationKey":"...","email":"approved-contact@example.com","administratorName":"...","password":"at-least-14-characters"}`.
-- Shared login: `{"action":"auth.login","email":"...","password":"..."}`; server-side identity lookup selects Super Admin or school-admin authentication.
-- School context: `{"action":"school.context","sessionToken":"..."}`.
-- Platform: `platform.schools`, `platform.applications.list`, `platform.applications.review`.
-- Session: `auth.me`, `auth.logout`.
+Public: `applications.submit`, `activation.redeem`.
+
+Authentication: `auth.login`, `auth.me`, `auth.logout`.
+
+School administrator: `school.context`, `school.features.list`.
+
+Platform Super Admin:
+- `platform.schools`, `platform.applications.list`, `platform.applications.review`
+- `platform.features.list`, `platform.features.save`
+- `platform.plans.list`, `platform.plans.save`, `platform.plans.feature.set`
+- `platform.school.features.list`, `platform.school.features.set`
+
+Feature catalogue save requires a stable lowercase featureId, name, description, category, implementationStatus and platformEnabled. A feature can be platform-enabled only when AVAILABLE; enabling it requires a verificationEvidence reference. This is an administrative assertion, not automated proof that tests passed. Only platform-enabled AVAILABLE features can be added to plans or enabled for a school.
+
+A per-school assignment requires schoolId, featureId, enabled and a reason. Source is SUPER_ADMIN_GRANT or SUPER_ADMIN_OVERRIDE. Optional startsAt/endsAt must be valid ISO-compatible dates. Explicit school disable overrides plan entitlement. Explicit grant/override may enable a platform-ready capability outside the plan. School admins cannot mutate assignments or plans.
 
 ## Registry schema update
 
-Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. Schema version 3 adds administrator credential fields and school_id to Sessions without clearing rows. Never use a GTMC spreadsheet or ID.
+Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. Schema version 3 contains 14 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
 
-## Activation rules
+## Important security and lifecycle notes
 
-Activation requires the approved school's registered contact email and a password of 14–256 characters. The key is single-use and expires after 72 hours. Successful redemption creates the first SCHOOL_ADMIN, marks the school ACTIVE and activates its PENDING_ACTIVATION subscription. Password verifiers use PBKDF2-HMAC-SHA256; raw passwords and activation keys are not stored. An email already registered as a school administrator cannot be reused.
+- School activation requires the approved school's registered contact email and a password of 14–256 characters.
+- Activation key is single-use-intended, hashed at rest and expires after 72 hours.
+- Password verifiers use PBKDF2-HMAC-SHA256; raw passwords and activation keys are not stored.
+- Sessions are opaque, hashed at rest, eight-hour and revocable.
+- School ID is bound to the server-side session. Client-supplied school IDs are not used for school-admin access.
+- Plan entitlement, platform availability, subscription state, school state and explicit assignment are evaluated server-side.
+- Audit metadata rejects secret-like values and records authenticated actor identity.
+- Apps Script Sheets writes are not transactional. Interrupted approval or activation requires manual reconciliation; do not blindly retry.
 
 ## Not yet implemented / not live
 
-No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation or login has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. Do not use with real school data yet.
+No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation, login or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing HTML dashboard remains a prototype and is not yet connected to these APIs. Do not use with real school data yet.
 
 ## Security cautions
 
-Login throttling is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Sheets writes across tabs are not transactional; interrupted activation requires manual reconciliation of administrator, key, school and subscription rows. Test LockService contention, PBKDF2 performance, session revocation, tenant isolation and backup/restore before production.
+Login throttling is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Test LockService contention, PBKDF2 performance, partial-write recovery, session revocation, tenant isolation and backup/restore before production.
