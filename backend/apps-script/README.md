@@ -12,6 +12,7 @@ This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, da
 - School administrator login, logout, session validation and tenant-derived school context.
 - Platform feature catalogue management, plan creation/update, plan-feature entitlements and per-school feature grants/overrides.
 - School profile editing, school/subscription detail view and subscription lifecycle status changes, including trial and payment grace dates.
+- Added `school-admin.html` / `school-admin.js` sign-in and school dashboard UI. It keeps the session token in memory only and displays the authenticated school's profile, subscription and effective features.
 - School admins can retrieve effective feature access for their own tenant; tenant ID is derived from the validated session.
 - Governance writes are audited with the authenticated actor, school target and reason.
 
@@ -53,7 +54,7 @@ Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in
 
 ## Not yet implemented / not live
 
-No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation, login or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing HTML dashboard remains a prototype and is not yet connected to these APIs. Do not use with real school data yet.
+No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation, login or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing Platform Admin `index.html` remains a prototype and is not yet connected to these APIs. The School Admin page is API-wired in source but cannot be considered operational until an Apps Script deployment and browser CORS/network test succeed. Do not use with real school data yet.
 
 ## Security cautions
 
