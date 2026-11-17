@@ -46,6 +46,7 @@ The code is preconfigured to use the new VICORA-owned registry spreadsheet. `VIC
 - School activation requires the approved school's registered contact email and a password of 14–256 characters.
 - Activation key is single-use-intended, hashed at rest, expires after 72 hours and redemption attempts are throttled per administrator email.
 - Password verifiers use PBKDF2-HMAC-SHA256; raw passwords and activation keys are not stored.
+- Initial Super Admin bootstrap additionally requires `VICORA_PLATFORM_ADMIN_KEY` (minimum 32 characters) in Apps Script Script Properties. It is a one-time setup gate, not a browser/API login token, and is deleted after successful bootstrap. Normal platform access uses the Super Admin email/password login and revocable server-side sessions.
 - Sessions are opaque, hashed at rest, eight-hour and revocable.
 - School ID is bound to the server-side session. Client-supplied school IDs are not used for school-admin access.
 - Plan entitlement, platform availability, subscription state, school state and explicit assignment are evaluated server-side.
