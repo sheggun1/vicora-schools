@@ -783,7 +783,8 @@ const TENANT_TABLES={
  ParentStudentLinks:['record_id','parent_id','student_id','relationship','is_primary','created_at','updated_at','deleted_at'],
  Notifications:['record_id','recipient_type','recipient_id','title','message','channel','status','sent_at','created_at','deleted_at'],
  Documents:['record_id','owner_type','owner_id','file_name','mime_type','drive_file_id','category','uploaded_by','created_at','deleted_at'],
- SchoolSettings:['setting_key','setting_value','updated_by','updated_at']
+ SchoolSettings:['setting_key','setting_value','updated_by','updated_at'],
+ Backups:['record_id','file_id','file_name','created_by','created_at','status']
 };
 const TENANT_FEATURE_BY_TABLE={
  Students:'student_records',Staff:'staff_records',AcademicYears:'academic_setup',Terms:'academic_setup',Classes:'academic_setup',Subjects:'academic_setup',
@@ -881,6 +882,12 @@ function listTenantRecords_(principal,table,query){
  const rows=v.slice(1).filter(r=>!r[h.indexOf('deleted_at')]).filter(r=>!needle||r.some(x=>String(x).toLowerCase().includes(needle))).slice(-limit).reverse();
  return rows.map(r=>rowObject_(h,r));
 }
+function getTenantRecord_(principal,table,id){
+ table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
+ const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String);
+ const row=v.slice(1).find(r=>String(r[h.indexOf('record_id')])===String(id)&&!r[h.indexOf('deleted_at')]);
+ if(!row)throw appError_('NOT_FOUND','Record not found.',404);return rowObject_(h,row);
+}
 function createTenantRecord_(principal,table,input){
  table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
  const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),h=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
@@ -923,6 +930,23 @@ function approveTenantScore_(principal,id){
  appendAudit_('SCORE_APPROVED','Scores',id,'SUCCESS',{schoolId:principal.schoolId},principal);
  return {recordId:id,approvalStatus:'APPROVED'};
 }
+function createTenantBackup_(principal){
+ requireSchoolAdmin_(principal);
+ const registry=getRegistrySpreadsheet_(),school=readSchool_(registry,principal.schoolId);
+ if(!school||!school.storage_root_ref)throw appError_('TENANT_NOT_PROVISIONED','School storage is not provisioned.',409);
+ const db=getTenantSpreadsheet_(principal),folder=DriveApp.getFolderById(String(school.storage_root_ref));
+ const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name='VICORA-Backup-'+principal.schoolId+'-'+stamp;
+ const copy=DriveApp.getFileById(db.getId()).makeCopy(name,folder);
+ const sh=db.getSheetByName('Backups'),headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+ const item={record_id:'backup_'+Utilities.getUuid().replace(/-/g,''),file_id:copy.getId(),file_name:name,created_by:principal.userId,created_at:new Date().toISOString(),status:'CREATED'};
+ sh.appendRow(headers.map(k=>item[k]===undefined?'':item[k]));
+ appendAudit_('TENANT_BACKUP_CREATED','SCHOOL',principal.schoolId,'SUCCESS',{backupId:item.record_id},principal);
+ return {backupId:item.record_id,fileName:name,createdAt:item.created_at,status:'CREATED'};
+}
+function listTenantBackups_(principal){
+ requireSchoolAdmin_(principal);const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName('Backups'),v=sh.getDataRange().getValues(),h=v[0].map(String);
+ return v.slice(1).reverse().slice(0,50).map(r=>{const o=rowObject_(h,r);delete o.file_id;return o;});
+}
 function getTenantOverview_(principal){
  requireSchoolAdmin_(principal);const db=getTenantSpreadsheet_(principal),out={schoolId:principal.schoolId,counts:{}};
  Object.keys(TENANT_TABLES).forEach(t=>{const sh=db.getSheetByName(t);out.counts[t]=Math.max(0,sh.getLastRow()-1);});
@@ -952,7 +976,10 @@ function doPost(e){
   if(action==='auth.logout')return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
   if(action==='school.context'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getSchoolContext_(principal)});}
   if(action==='school.overview'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantOverview_(principal)});}
+  if(action==='school.backups.create'){requireSchoolAdmin_(principal);return jsonResponse_(201,{ok:true,data:createTenantBackup_(principal)});}
+  if(action==='school.backups.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listTenantBackups_(principal)});}
   if(action==='school.records.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listTenantRecords_(principal,body.table,body.query||{})});}
+  if(action==='school.records.get'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantRecord_(principal,body.table,body.recordId)});}
   if(action==='school.records.create'){requireSchoolAdmin_(principal);return jsonResponse_(201,{ok:true,data:createTenantRecord_(principal,body.table,body.record||{})});}
   if(action==='school.records.update'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:updateTenantRecord_(principal,body.table,body.recordId,body.record||{})});}
   if(action==='school.records.archive'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:archiveTenantRecord_(principal,body.table,body.recordId)});}
