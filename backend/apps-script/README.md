@@ -56,6 +56,10 @@ Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in
 
 No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation, login or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing Platform Admin `index.html` remains a prototype and is not yet connected to these APIs. The School Admin page is API-wired in source but cannot be considered operational until an Apps Script deployment and browser CORS/network test succeed. Do not use with real school data yet.
 
+## Local policy unit test
+
+Run `node --test tests/feature-policy.test.js` from the repository root to exercise feature entitlement, explicit disable/grant, trial expiry, payment grace and invalid-principal cases. These Node tests do not replace execution in the Apps Script runtime.
+
 ## Security cautions
 
 Login throttling is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Sheets writes across tabs are not transactional. Test LockService contention, PBKDF2 performance, partial-write recovery, session revocation, tenant isolation and backup/restore before production.
