@@ -734,6 +734,167 @@ function setSchoolSubscriptionStatus_(principal,input) {
 /* ==================== Code.gs ==================== */
 
 const VICORA_API_VERSION='0.4.0';
+
+/* ==================== TenantOperations.gs ==================== */
+/**
+ * Each approved school receives a separate operational spreadsheet and Drive folder.
+ * The central registry stores only opaque resource IDs. School users never choose tenant IDs.
+ */
+const TENANT_SCHEMA_VERSION='1';
+const TENANT_TABLES={
+ Students:['record_id','admission_number','first_name','middle_name','last_name','gender','date_of_birth','class_id','arm','admission_date','status','parent_name','parent_email','parent_phone','address','notes','created_at','updated_at','deleted_at'],
+ Staff:['record_id','staff_number','first_name','middle_name','last_name','email','phone','department','job_title','employment_type','qualification','date_employed','status','address','created_at','updated_at','deleted_at'],
+ AcademicYears:['record_id','name','start_date','end_date','status','created_at','updated_at','deleted_at'],
+ Terms:['record_id','academic_year_id','name','start_date','end_date','status','created_at','updated_at','deleted_at'],
+ Classes:['record_id','name','level','description','status','created_at','updated_at','deleted_at'],
+ Subjects:['record_id','name','subject_code','class_id','description','status','created_at','updated_at','deleted_at'],
+ Assessments:['record_id','name','assessment_type','academic_year_id','term_id','class_id','subject_id','maximum_score','weight','start_date','end_date','status','created_at','updated_at','deleted_at'],
+ Scores:['record_id','assessment_id','student_id','score','remark','entered_by','approved_by','approval_status','created_at','updated_at','deleted_at'],
+ Fees:['record_id','name','academic_year_id','term_id','class_id','amount','due_date','description','status','created_at','updated_at','deleted_at'],
+ Payments:['record_id','student_id','fee_id','amount','payment_date','payment_method','reference','receipt_number','recorded_by','status','notes','created_at','updated_at','deleted_at'],
+ Timetables:['record_id','class_id','subject_id','staff_id','day_of_week','start_time','end_time','room','academic_year_id','term_id','created_at','updated_at','deleted_at'],
+ Homework:['record_id','title','description','class_id','subject_id','staff_id','due_date','attachment_ref','status','created_at','updated_at','deleted_at'],
+ HomeworkSubmissions:['record_id','homework_id','student_id','submission_text','attachment_ref','submitted_at','score','feedback','marked_by','status','created_at','updated_at','deleted_at'],
+ Courses:['record_id','title','description','class_id','subject_id','status','created_by','created_at','updated_at','deleted_at'],
+ Lessons:['record_id','course_id','title','content','video_url','resource_ref','sequence','status','created_at','updated_at','deleted_at'],
+ Announcements:['record_id','title','message','audience','publish_at','expires_at','status','created_by','created_at','updated_at','deleted_at'],
+ ParentAccounts:['record_id','name','email','phone','status','created_at','updated_at','deleted_at'],
+ ParentStudentLinks:['record_id','parent_id','student_id','relationship','is_primary','created_at','updated_at','deleted_at'],
+ Notifications:['record_id','recipient_type','recipient_id','title','message','channel','status','sent_at','created_at','deleted_at'],
+ Documents:['record_id','owner_type','owner_id','file_name','mime_type','drive_file_id','category','uploaded_by','created_at','deleted_at'],
+ SchoolSettings:['setting_key','setting_value','updated_by','updated_at']
+};
+const TENANT_FEATURE_BY_TABLE={
+ Students:'student_records',Staff:'staff_records',AcademicYears:'academic_setup',Terms:'academic_setup',Classes:'academic_setup',Subjects:'academic_setup',
+ Assessments:'assessment_results',Scores:'assessment_results',Fees:'fees_finance',Payments:'fees_finance',Timetables:'timetable',
+ Homework:'homework',HomeworkSubmissions:'homework',Courses:'elearning',Lessons:'elearning',Announcements:'notifications',
+ ParentAccounts:'parent_portal',ParentStudentLinks:'parent_portal',Notifications:'notifications',Documents:'document_management',SchoolSettings:'school_settings'
+};
+const TENANT_FIELDS={
+ Students:['admission_number','first_name','middle_name','last_name','gender','date_of_birth','class_id','arm','admission_date','status','parent_name','parent_email','parent_phone','address','notes'],
+ Staff:['staff_number','first_name','middle_name','last_name','email','phone','department','job_title','employment_type','qualification','date_employed','status','address'],
+ AcademicYears:['name','start_date','end_date','status'],Terms:['academic_year_id','name','start_date','end_date','status'],
+ Classes:['name','level','description','status'],Subjects:['name','subject_code','class_id','description','status'],
+ Assessments:['name','assessment_type','academic_year_id','term_id','class_id','subject_id','maximum_score','weight','start_date','end_date','status'],
+ Scores:['assessment_id','student_id','score','remark','approval_status'],
+ Fees:['name','academic_year_id','term_id','class_id','amount','due_date','description','status'],
+ Payments:['student_id','fee_id','amount','payment_date','payment_method','reference','receipt_number','status','notes'],
+ Timetables:['class_id','subject_id','staff_id','day_of_week','start_time','end_time','room','academic_year_id','term_id'],
+ Homework:['title','description','class_id','subject_id','staff_id','due_date','attachment_ref','status'],
+ HomeworkSubmissions:['homework_id','student_id','submission_text','attachment_ref','score','feedback','status'],
+ Courses:['title','description','class_id','subject_id','status'],Lessons:['course_id','title','content','video_url','resource_ref','sequence','status'],
+ Announcements:['title','message','audience','publish_at','expires_at','status'],
+ ParentAccounts:['name','email','phone','status'],ParentStudentLinks:['parent_id','student_id','relationship','is_primary'],
+ Notifications:['recipient_type','recipient_id','title','message','channel','status'],
+ Documents:['owner_type','owner_id','file_name','mime_type','drive_file_id','category'],
+ SchoolSettings:['setting_key','setting_value']
+};
+function provisionSchoolTenant_(schoolId,schoolName){
+ const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ if(!school)throw appError_('NOT_FOUND','School not found for provisioning.',404);
+ if(school.operational_database_ref&&school.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{
+  const fresh=readSchool_(ss,schoolId);
+  if(fresh.operational_database_ref&&fresh.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
+  const safeName=String(schoolName||fresh.display_name||fresh.legal_name||'School').replace(/[\\\/:*?"<>|]/g,' ').slice(0,70);
+  const folder=DriveApp.createFolder('VICORA - '+safeName+' ('+schoolId+')');
+  const db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');
+  const file=DriveApp.getFileById(db.getId());file.moveTo(folder);
+  const first=db.getSheets()[0];first.setName('TenantInfo');
+  first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
+  Object.keys(TENANT_TABLES).forEach(name=>{
+   let sh=db.getSheetByName(name);if(!sh)sh=db.insertSheet(name);
+   sh.getRange(1,1,1,TENANT_TABLES[name].length).setValues([TENANT_TABLES[name]]);
+   sh.setFrozenRows(1);
+  });
+  const schoolSheet=ss.getSheetByName('Schools'),values=schoolSheet.getDataRange().getValues(),headers=values[0].map(String);
+  const rowIndex=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId);
+  if(rowIndex<1)throw appError_('NOT_FOUND','School disappeared during provisioning.',404);
+  schoolSheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(db.getId());
+  schoolSheet.getRange(rowIndex+1,headers.indexOf('storage_root_ref')+1).setValue(folder.getId());
+  schoolSheet.getRange(rowIndex+1,headers.indexOf('updated_at')+1).setValue(new Date().toISOString());
+  appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:true,storageCreated:true});
+  return {status:'PROVISIONED'};
+ }finally{lock.releaseLock();}
+}
+function readSchool_(registry,schoolId){
+ const sh=registry.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String);
+ const row=v.slice(1).find(r=>String(r[h.indexOf('school_id')])===String(schoolId));
+ if(!row)return null;const o={};h.forEach((k,i)=>o[k]=row[i]);return o;
+}
+function getTenantSpreadsheet_(principal){
+ requireSchoolAdmin_(principal);
+ const school=readSchool_(getRegistrySpreadsheet_(),principal.schoolId);
+ if(!school||school.status!=='ACTIVE')throw authError_('SCHOOL_INACTIVE','School is not active.',403);
+ const id=String(school.operational_database_ref||'');
+ if(!id)throw appError_('TENANT_NOT_PROVISIONED','This school workspace has not been provisioned.',409);
+ return SpreadsheetApp.openById(id);
+}
+function requireSchoolFeature_(principal,featureId){
+ const items=listSchoolFeatureAccess_(principal.schoolId),item=items.features&&items.features.find(x=>x.featureId===featureId);
+ if(!item||item.allowed!==true)throw appError_('FEATURE_NOT_AVAILABLE','This feature is not enabled for this school.',403);
+}
+function tenantTableName_(value){
+ const name=String(value||'');if(!Object.prototype.hasOwnProperty.call(TENANT_TABLES,name))throw appError_('VALIDATION_ERROR','Unknown school data module.',422);return name;
+}
+function tenantSafeValue_(value,max){
+ if(value===null||value===undefined)return '';
+ if(typeof value==='object')throw appError_('VALIDATION_ERROR','Record fields must be simple values.',422);
+ const v=String(value);if(v.length>(max||2000))throw appError_('VALIDATION_ERROR','A record field is too long.',422);
+ return /^[=+@]/.test(v)?("'"+v):v;
+}
+function tenantRecord_(table,input,existing){
+ const allowed=TENANT_FIELDS[table],out={};
+ if(!input||typeof input!=='object'||Array.isArray(input))throw appError_('VALIDATION_ERROR','Record data must be an object.',422);
+ Object.keys(input).forEach(k=>{if(allowed.indexOf(k)<0)throw appError_('VALIDATION_ERROR','Field is not allowed: '+k,422);});
+ allowed.forEach(k=>{if(Object.prototype.hasOwnProperty.call(input,k))out[k]=tenantSafeValue_(input[k],k==='notes'||k==='description'||k==='message'||k==='content'?10000:2000);else if(existing)out[k]=existing[k]===undefined?'':existing[k];});
+ return out;
+}
+function listTenantRecords_(principal,table,query){
+ table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
+ const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String);
+ const limit=Math.max(1,Math.min(200,Math.floor(Number(query&&query.limit)||100))),needle=String(query&&query.search||'').toLowerCase();
+ const rows=v.slice(1).filter(r=>!r[h.indexOf('deleted_at')]).filter(r=>!needle||r.some(x=>String(x).toLowerCase().includes(needle))).slice(-limit).reverse();
+ return rows.map(r=>rowObject_(h,r));
+}
+function createTenantRecord_(principal,table,input){
+ table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
+ const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),h=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+ const data=tenantRecord_(table,input),now=new Date().toISOString(),id=table.toLowerCase()+'_'+Utilities.getUuid().replace(/-/g,'');
+ const record=Object.assign({record_id:id,created_at:now,updated_at:now,deleted_at:''},data);
+ if(table==='Scores'){record.entered_by=principal.userId;record.approval_status=record.approval_status||'PENDING';}
+ if(table==='Payments'){record.recorded_by=principal.userId;record.receipt_number=record.receipt_number||('VIC-'+Utilities.getUuid().slice(0,8).toUpperCase());}
+ sh.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+ appendAudit_('TENANT_RECORD_CREATED',table,id,'SUCCESS',{schoolId:principal.schoolId},principal);
+ return record;
+}
+function updateTenantRecord_(principal,table,id,input){
+ table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
+ const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String),ix=h.indexOf('record_id');
+ const pos=v.findIndex((r,i)=>i>0&&String(r[ix])===String(id)&&!r[h.indexOf('deleted_at')]);
+ if(pos<1)throw appError_('NOT_FOUND','Record not found.',404);
+ const current=rowObject_(h,v[pos]),data=tenantRecord_(table,input,current);data.updated_at=new Date().toISOString();
+ if(table==='Scores'&&current.approval_status==='APPROVED')throw appError_('CONFLICT','Approved scores cannot be edited. Reopen approval first.',409);
+ const updated=Object.assign({},current,data);
+ sh.getRange(pos+1,1,1,h.length).setValues([h.map(k=>updated[k]===undefined?'':updated[k])]);
+ appendAudit_('TENANT_RECORD_UPDATED',table,id,'SUCCESS',{schoolId:principal.schoolId},principal);return updated;
+}
+function archiveTenantRecord_(principal,table,id){
+ table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
+ const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String),ix=h.indexOf('record_id');
+ const pos=v.findIndex((r,i)=>i>0&&String(r[ix])===String(id)&&!r[h.indexOf('deleted_at')]);
+ if(pos<1)throw appError_('NOT_FOUND','Record not found.',404);
+ if(table==='Scores'&&String(v[pos][h.indexOf('approval_status')])==='APPROVED')throw appError_('CONFLICT','Approved scores cannot be archived.',409);
+ const now=new Date().toISOString();sh.getRange(pos+1,h.indexOf('deleted_at')+1).setValue(now);sh.getRange(pos+1,h.indexOf('updated_at')+1).setValue(now);
+ appendAudit_('TENANT_RECORD_ARCHIVED',table,id,'SUCCESS',{schoolId:principal.schoolId},principal);return {recordId:id,archived:true};
+}
+function getTenantOverview_(principal){
+ requireSchoolAdmin_(principal);const db=getTenantSpreadsheet_(principal),out={schoolId:principal.schoolId,counts:{}};
+ Object.keys(TENANT_TABLES).forEach(t=>{const sh=db.getSheetByName(t);out.counts[t]=Math.max(0,sh.getLastRow()-1);});
+ return out;
+}
+
 function doGet(e){
  const action=String((e&&e.parameter&&e.parameter.action)||'health');
  if(action!=='health')return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
@@ -756,6 +917,11 @@ function doPost(e){
   if(action==='auth.me')return jsonResponse_(200,{ok:true,data:{role:principal.role,userId:principal.userId,schoolId:principal.schoolId||null}});
   if(action==='auth.logout')return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
   if(action==='school.context'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getSchoolContext_(principal)});}
+  if(action==='school.overview'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantOverview_(principal)});}
+  if(action==='school.records.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listTenantRecords_(principal,body.table,body.query||{})});}
+  if(action==='school.records.create'){requireSchoolAdmin_(principal);return jsonResponse_(201,{ok:true,data:createTenantRecord_(principal,body.table,body.record||{})});}
+  if(action==='school.records.update'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:updateTenantRecord_(principal,body.table,body.recordId,body.record||{})});}
+  if(action==='school.records.archive'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:archiveTenantRecord_(principal,body.table,body.recordId)});}
   if(action==='platform.schools'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchools_()});}
   if(action==='platform.audit.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listPlatformAudit_(body.limit)});}
   if(action==='platform.applications.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolApplications_()});}
