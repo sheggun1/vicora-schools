@@ -95,6 +95,9 @@ function reviewSchoolApplication_(principal,input) {
       const ph=plans[0].map(String);
       const plan=plans.slice(1).find(r=>String(r[ph.indexOf('plan_id')])===planId && String(r[ph.indexOf('status')])==='ACTIVE');
       if(!plan) throw appError_('VALIDATION_ERROR','Select an existing ACTIVE plan.',422);
+      // Claim the application before multi-sheet writes. Sheets are not transactional;
+      // a PROCESSING_APPROVAL row requires manual reconciliation rather than unsafe retry.
+      appSheet.getRange(rowIndex+1,statusIndex+1).setValue('PROCESSING_APPROVAL');
       schoolId='sch_'+Utilities.getUuid().replace(/-/g,'');
       const schoolSheet=ss.getSheetByName('Schools');
       const sh=schoolSheet.getRange(1,1,1,schoolSheet.getLastColumn()).getValues()[0].map(String);
