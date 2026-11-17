@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b35"><title>VICORA School — School Admin</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#17233d;background:#f4f6fb}*{box-sizing:border-box}body{margin:0;min-height:100vh}.shell{max-width:1050px;margin:auto;padding:28px 18px}.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}.mark{width:42px;height:42px;border-radius:13px;background:#526ee8;color:white;display:grid;place-items:center;font-size:23px;font-weight:bold}.brand strong{display:block;letter-spacing:1.4px}.brand small{color:#77839a;letter-spacing:2.5px;font-size:10px}.panel{background:white;border:1px solid #e7ebf3;border-radius:16px;padding:24px;box-shadow:0 12px 35px #17233d0a}.login{max-width:480px;margin:8vh auto}.hidden{display:none!important}h1{font-size:27px;margin:0 0 8px}p{color:#77839a;line-height:1.6}.field{display:grid;gap:7px;margin:15px 0}.field label{font-size:12px;font-weight:bold;color:#526079}.field input{width:100%;padding:12px;border:1px solid #dce2ed;border-radius:9px;font:inherit}.btn{border:0;background:#4967e8;color:white;padding:12px 17px;border-radius:9px;font-weight:bold;cursor:pointer}.btn.secondary{background:#eef1fa;color:#34456e}.btn:disabled{opacity:.55;cursor:wait}.muted{font-size:12px;color:#77839a}.error{color:#b42318;background:#fff0ee;padding:10px;border-radius:8px;font-size:13px}.success{color:#176b43;background:#eaf8f0;padding:10px;border-radius:8px;font-size:13px}.top{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px;margin:18px 0}.stat,.feature{background:#fff;border:1px solid #e7ebf3;border-radius:13px;padding:17px}.stat small,.feature small{color:#77839a}.stat strong{display:block;font-size:20px;margin-top:7px}.feature h3{font-size:15px;margin:0 0 8px}.feature p{font-size:12px;margin:0 0 10px}.pill{display:inline-block;border-radius:20px;padding:5px 9px;background:#eef1fa;color:#526079;font-size:11px}.pill.yes{background:#e8f7ee;color:#176b43}.pill.no{background:#fff2e2;color:#8b5a16}.notice{font-size:12px;color:#77839a;margin-top:16px}.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}@media(max-width:560px){.panel{padding:17px}.top{align-items:flex-start;flex-direction:column}.shell{padding:18px 12px}}
+</style></head>
+<body><main class="shell">
+<header class="brand"><span class="mark">V</span><span><strong>VICORA</strong><small>SCHOOL</small></span></header>
+<section class="panel login" id="loginPanel">
+<h1>School administrator sign in</h1><p>Sign in with the administrator account created when your school was activated.</p>
+<div class="field"><label for="apiUrl">Platform API endpoint</label><input id="apiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="url" required></div>
+<div class="field"><label for="email">Administrator email</label><input id="email" type="email" autocomplete="username" required></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+<div id="loginMessage" aria-live="polite"></div><button class="btn" id="loginButton">Sign in</button>
+<p class="notice">This page sends credentials only to the HTTPS endpoint you enter. The session token remains in memory and is not saved in browser storage. Cross-origin access must be verified when the API is deployed.</p>
+</section>
+<section id="dashboard" class="hidden">
+<div class="top"><div><div class="muted">SCHOOL ADMINISTRATOR</div><h1 id="schoolName">School dashboard</h1><p id="schoolMeta"></p></div><button class="btn secondary" id="logoutButton">Sign out</button></div>
+<div class="grid">
+<article class="stat"><small>School status</small><strong id="schoolStatus">—</strong></article>
+<article class="stat"><small>Subscription</small><strong id="subscriptionStatus">—</strong></article>
+<article class="stat"><small>Plan</small><strong id="planName">—</strong></article>
+<article class="stat"><small>Available features</small><strong id="featureCount">—</strong></article>
+</div>
+<div class="panel"><h2>Features enabled for your school</h2><p>Access is determined by your school's subscription, plan and platform permissions.</p><div class="features" id="featureList"></div><div id="dashboardMessage" aria-live="polite"></div></div>
+</section></main><script src="school-admin.js"></script></body></html>
