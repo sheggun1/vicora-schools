@@ -3,7 +3,7 @@
 This is a test plan, not evidence that tests have passed.
 
 ## Registry
-- [ ] Schema version 3 creates/extends all 14 tables without deleting rows.
+- [ ] Schema version 4 creates/extends all 15 tables without deleting rows.
 - [ ] No GTMC IDs, spreadsheet references, credentials, APIs or deployment settings are present.
 
 ## Application, approval and activation
@@ -12,6 +12,7 @@ This is a test plan, not evidence that tests have passed.
 - [ ] Only Super Admin can list/review; only PENDING applications can be reviewed.
 - [ ] Approval requires ACTIVE plan and creates ACTIVATION_PENDING school/subscription plus hashed expiring activation key.
 - [ ] Invalid, expired, revoked and already-used activation keys are rejected.
+- [ ] Activation attempts are rate-limited per email over a rolling 15-minute window.
 - [ ] Activation requires exact registered school contact email and a unique school-admin email.
 - [ ] Weak passwords rejected; password verifier uses salted PBKDF2 and plaintext is never stored.
 - [ ] Key consumed once; school and subscription become ACTIVE only on successful activation.
