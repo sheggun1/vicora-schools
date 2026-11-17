@@ -19,7 +19,7 @@ const VICORA_CONFIG = Object.freeze({
 const REGISTRY_SCHEMA_VERSION='4';
 const REGISTRY_TABLES={
  Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
- SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','created_at','region','idempotency_key'],
+ SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
  SchoolAdministrators:['administrator_id','school_id','user_id','role','status','created_at','name','email','password_salt','password_hash','password_iterations','updated_at','last_login_at'],
  Plans:['plan_id','name','description','status','billing_period','limits_json','created_at','updated_at'],
  Subscriptions:['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'],
@@ -318,6 +318,9 @@ function reviewSchoolApplication_(principal,input) {
         created_at:now,updated_at:now,region:row[ah.indexOf('region')] || 'Nigeria',timezone:'Africa/Lagos'
       };
       schoolSheet.appendRow(sh.map(k=>school[k]===undefined?'':school[k]));
+      const resultSchoolCol=ah.indexOf('resulting_school_id'),approvedPlanCol=ah.indexOf('approved_plan_id');
+      if(resultSchoolCol>=0)appSheet.getRange(rowIndex+1,resultSchoolCol+1).setValue(schoolId);
+      if(approvedPlanCol>=0)appSheet.getRange(rowIndex+1,approvedPlanCol+1).setValue(planId);
       provisioningStatus=provisionSchoolTenant_(schoolId,String(school.display_name)).status;
       const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
       const subSheet=ss.getSheetByName('Subscriptions');
@@ -343,6 +346,35 @@ function reviewSchoolApplication_(principal,input) {
   } finally { lock.releaseLock(); }
 }
 
+function recoverSchoolApplication_(principal,input){
+ requirePlatformRole_(principal);
+ const applicationId=requireText_(input.applicationId,'application ID',100),reason=requireText_(input.reason||'Resume interrupted school approval.','recovery reason',500);
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  const ss=getRegistrySpreadsheet_(),apps=ss.getSheetByName('SchoolApplications'),av=apps.getDataRange().getValues(),ah=av[0].map(String);
+  const pos=av.findIndex((r,i)=>i>0&&String(r[ah.indexOf('application_id')])===applicationId);
+  if(pos<1)throw appError_('NOT_FOUND','Application was not found.',404);
+  if(String(av[pos][ah.indexOf('review_status')])!=='PROCESSING_APPROVAL')throw appError_('CONFLICT','Only an interrupted approval can be recovered.',409);
+  const schoolId=String(av[pos][ah.indexOf('resulting_school_id')]||''),planId=String(av[pos][ah.indexOf('approved_plan_id')]||'');
+  if(!schoolId||!planId)throw appError_('CONFLICT','The approval record is missing its school or plan reference and needs manual review.',409);
+  const school=readSchool_(ss,schoolId);if(!school)throw appError_('NOT_FOUND','The school record was not created.',404);
+  const plans=ss.getSheetByName('Plans').getDataRange().getValues(),ph=plans[0].map(String);
+  if(!plans.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId&&String(r[ph.indexOf('status')])==='ACTIVE'))throw appError_('CONFLICT','The original plan is no longer active.',409);
+  const provisioning=provisionSchoolTenant_(schoolId,String(school.display_name||school.legal_name));
+  const subs=ss.getSheetByName('Subscriptions'),sv=subs.getDataRange().getValues(),sh=sv[0].map(String);
+  const existing=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId&&String(r[sh.indexOf('plan_id')])===planId&&['PENDING_ACTIVATION','ACTIVE'].indexOf(String(r[sh.indexOf('status')]))>=0);
+  if(existing<1){const record={subscription_id:'sub_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,plan_id:planId,status:'PENDING_ACTIVATION',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};subs.appendRow(sh.map(k=>record[k]===undefined?'':record[k]));}
+  const keys=ss.getSheetByName('ActivationKeys'),kv=keys.getDataRange().getValues(),kh=kv[0].map(String);
+  kv.slice(1).forEach((r,i)=>{if(String(r[kh.indexOf('school_id')])===schoolId&&!r[kh.indexOf('used_at')])keys.getRange(i+2,kh.indexOf('revoked_at')+1).setValue(new Date().toISOString());});
+  const rawKey=createActivationKey_(),now=new Date().toISOString(),expires=new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString();
+  const keyRecord={key_id:'key_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,key_hash:sha256_(rawKey),expires_at:expires,used_at:'',revoked_at:'',created_by:principal.userId,created_at:now,application_id:applicationId};
+  keys.appendRow(kh.map(k=>keyRecord[k]===undefined?'':keyRecord[k]));
+  const set=(field,value)=>{const ix=ah.indexOf(field);if(ix>=0)apps.getRange(pos+1,ix+1).setValue(value);};
+  set('review_status','APPROVED');set('reviewed_by',principal.userId);set('reviewed_at',now);set('review_notes',reason);
+  appendAudit_('SCHOOL_APPLICATION_RECOVERED','APPLICATION',applicationId,'SUCCESS',{schoolId:schoolId,planId:planId,provisioning:provisioning.status},principal);
+  return {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawKey,activationKeyExpiresAt:expires,provisioning:provisioning.status};
+ }finally{lock.releaseLock();}
+}
 function createActivationKey_() {
   const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,randomToken_()+randomToken_());
   return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/,'').toUpperCase();
@@ -1035,6 +1067,7 @@ function doPost(e){
   if(action==='platform.audit.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listPlatformAudit_(body.limit)});}
   if(action==='platform.applications.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolApplications_()});}
   if(action==='platform.applications.review'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:reviewSchoolApplication_(principal,body)});}
+  if(action==='platform.applications.recover'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:recoverSchoolApplication_(principal,body)});}
   if(action==='school.features.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(principal.schoolId)});}
   if(action==='platform.features.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listFeatureCatalogue_()});}
   if(action==='platform.features.save'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:saveFeatureCatalogueItem_(principal,body)});}
