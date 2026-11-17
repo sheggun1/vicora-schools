@@ -4,10 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(
-  path.join(__dirname, "../backend/apps-script/FeaturePolicy.gs"),
+const backend = fs.readFileSync(
+  path.join(__dirname, "../backend/apps-script/Code.gs"),
   "utf8"
 );
+const start = backend.indexOf("const FEATURE_STATES");
+const end = backend.indexOf("function requireTenantMatch_", start);
+assert.notEqual(start, -1, "Feature policy block must exist in combined Code.gs");
+assert.notEqual(end, -1, "Feature policy block terminator must exist in combined Code.gs");
+const source = backend.slice(start, end);
 const context = {};
 vm.runInNewContext(source + "\nthis.evaluateFeatureAccess = evaluateFeatureAccess_;", context);
 const evaluate = context.evaluateFeatureAccess;
