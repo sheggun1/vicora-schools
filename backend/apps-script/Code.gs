@@ -811,30 +811,34 @@ const TENANT_FIELDS={
  SchoolSettings:['setting_key','setting_value']
 };
 function provisionSchoolTenant_(schoolId,schoolName){
- const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ const registry=getRegistrySpreadsheet_(),school=readSchool_(registry,schoolId);
  if(!school)throw appError_('NOT_FOUND','School not found for provisioning.',404);
- if(school.operational_database_ref&&school.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
- const fresh=readSchool_(ss,schoolId);
-  if(fresh.operational_database_ref&&fresh.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
-  const safeName=String(schoolName||fresh.display_name||fresh.legal_name||'School').replace(/[\\\/:*?"<>|]/g,' ').slice(0,70);
-  const folder=DriveApp.createFolder('VICORA - '+safeName+' ('+schoolId+')');
-  const db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');
-  const file=DriveApp.getFileById(db.getId());file.moveTo(folder);
-  const first=db.getSheets()[0];first.setName('TenantInfo');
-  first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
-  Object.keys(TENANT_TABLES).forEach(name=>{
-   let sh=db.getSheetByName(name);if(!sh)sh=db.insertSheet(name);
-   sh.getRange(1,1,1,TENANT_TABLES[name].length).setValues([TENANT_TABLES[name]]);
-   sh.setFrozenRows(1);
-  });
-  const schoolSheet=ss.getSheetByName('Schools'),values=schoolSheet.getDataRange().getValues(),headers=values[0].map(String);
-  const rowIndex=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId);
-  if(rowIndex<1)throw appError_('NOT_FOUND','School disappeared during provisioning.',404);
-  schoolSheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(db.getId());
-  schoolSheet.getRange(rowIndex+1,headers.indexOf('storage_root_ref')+1).setValue(folder.getId());
-  schoolSheet.getRange(rowIndex+1,headers.indexOf('updated_at')+1).setValue(new Date().toISOString());
-  appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:true,storageCreated:true});
- return {status:'PROVISIONED'};
+ const safeName=String(schoolName||school.display_name||school.legal_name||'School').replace(/[\\\\\\/:*?"<>|]/g,' ').slice(0,70);
+ const registrySheet=registry.getSheetByName('Schools'),values=registrySheet.getDataRange().getValues(),headers=values[0].map(String);
+ const rowIndex=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId);
+ if(rowIndex<1)throw appError_('NOT_FOUND','School registry row not found.',404);
+ let folderId=String(school.storage_root_ref||''),databaseId=String(school.operational_database_ref||'');
+ if(!folderId){
+  const folder=DriveApp.createFolder('VICORA - '+safeName+' ('+schoolId+')');folderId=folder.getId();
+  registrySheet.getRange(rowIndex+1,headers.indexOf('storage_root_ref')+1).setValue(folderId);
+ }
+ let db;
+ if(databaseId){db=SpreadsheetApp.openById(databaseId);}
+ else{
+  db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');databaseId=db.getId();
+  DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
+  registrySheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(databaseId);
+ }
+ let first=db.getSheetByName('TenantInfo');
+ if(!first){first=db.getSheets()[0];first.setName('TenantInfo');}
+ if(first.getLastRow()===0)first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
+ Object.keys(TENANT_TABLES).forEach(name=>{
+  let sh=db.getSheetByName(name);if(!sh)sh=db.insertSheet(name);
+  if(sh.getLastRow()===0){sh.getRange(1,1,1,TENANT_TABLES[name].length).setValues([TENANT_TABLES[name]]);sh.setFrozenRows(1);}
+ });
+ registrySheet.getRange(rowIndex+1,headers.indexOf('updated_at')+1).setValue(new Date().toISOString());
+ appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:!!databaseId,storageCreated:!!folderId});
+ return {status:'PROVISIONED',databaseReady:true,storageReady:true};
 }
 function readSchool_(registry,schoolId){
  const sh=registry.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String);
