@@ -32,6 +32,9 @@ function redeemActivationKey_(input) {
     const admins=ss.getSheetByName('SchoolAdministrators'), av=admins.getDataRange().getValues(), ah=av[0].map(String);
     if(av.slice(1).some(r=>String(r[ah.indexOf('email')]).toLowerCase()===email))
       throw appError_('CONFLICT','An administrator account already exists for this email.',409);
+    const subs=ss.getSheetByName('Subscriptions'), subValues=subs.getDataRange().getValues(), subHeaders=subValues[0].map(String);
+    const pendingSubIndex=subValues.findIndex((r,i)=>i>0&&String(r[subHeaders.indexOf('school_id')])===schoolId&&String(r[subHeaders.indexOf('status')])==='PENDING_ACTIVATION');
+    if(pendingSubIndex<1) throw appError_('CONFLICT','Pending school subscription was not found.',409);
     const salt=randomToken_(), verifier=pbkdf2_(password,salt,AUTH_ITERATIONS);
     const userId='usr_'+Utilities.getUuid().replace(/-/g,'');
     const now=new Date().toISOString();
@@ -43,20 +46,13 @@ function redeemActivationKey_(input) {
     keySheet.getRange(keyRow,kh.indexOf('used_at')+1).setValue(now);
     schoolSheet.getRange(schoolIndex+1,sh.indexOf('status')+1).setValue('ACTIVE');
     schoolSheet.getRange(schoolIndex+1,sh.indexOf('updated_at')+1).setValue(now);
-    setSchoolSubscriptionActive_(ss,schoolId,now);
+    const subRow=pendingSubIndex+1;
+    subs.getRange(subRow,subHeaders.indexOf('status')+1).setValue('ACTIVE');
+    subs.getRange(subRow,subHeaders.indexOf('starts_at')+1).setValue(now);
+    subs.getRange(subRow,subHeaders.indexOf('updated_at')+1).setValue(now);
     appendAudit_('SCHOOL_ACTIVATED','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
     return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE'};
   } finally {lock.releaseLock();}
-}
-
-function setSchoolSubscriptionActive_(ss,schoolId,now) {
-  const sheet=ss.getSheetByName('Subscriptions'),values=sheet.getDataRange().getValues(),headers=values[0].map(String);
-  const index=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId&&String(r[headers.indexOf('status')])==='PENDING_ACTIVATION');
-  if(index<1) throw appError_('CONFLICT','Pending school subscription was not found.',409);
-  const row=index+1;
-  sheet.getRange(row,headers.indexOf('status')+1).setValue('ACTIVE');
-  sheet.getRange(row,headers.indexOf('starts_at')+1).setValue(now);
-  sheet.getRange(row,headers.indexOf('updated_at')+1).setValue(now);
 }
 
 function authenticateSchoolAdmin_(email,password) {
