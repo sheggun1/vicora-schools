@@ -5,10 +5,17 @@
  * Source modules are combined in dependency order; do not split when deploying.
  */
 
+/* ==================== EDITABLE CONFIGURATION ====================
+ * Change ordinary project settings here before deployment.
+ * NEVER put passwords, API secrets, or private keys in this file.
+ * Keep those values in Apps Script > Project Settings > Script Properties.
+ */
+const VICORA_CONFIG = Object.freeze({
+  projectName: 'VICORA School',
+  registrySpreadsheetId: '1muSofoVEsEjyK4pZAaJjeYSObaNrZPYTwXbbMosGlUw'
+});
 
 /* ==================== Registry.gs ==================== */
-
-const VICORA_REGISTRY_SPREADSHEET_ID='1muSofoVEsEjyK4pZAaJjeYSObaNrZPYTwXbbMosGlUw';
 const REGISTRY_SCHEMA_VERSION='4';
 const REGISTRY_TABLES={
  Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
@@ -39,7 +46,7 @@ function setupRegistrySchema(){
  PropertiesService.getScriptProperties().setProperty('VICORA_REGISTRY_SCHEMA_VERSION',REGISTRY_SCHEMA_VERSION);
  return {ok:true,schemaVersion:REGISTRY_SCHEMA_VERSION,tables:Object.keys(REGISTRY_TABLES)};
 }
-function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_REGISTRY_SPREADSHEET_ID;}
+function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_CONFIG.registrySpreadsheetId;}
 function getRegistrySpreadsheet_(){return SpreadsheetApp.openById(getRegistrySpreadsheetId_());}
 
 /* ==================== Validation.gs ==================== */
