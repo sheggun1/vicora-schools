@@ -11,7 +11,7 @@ This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, da
 - Authenticated Super Admin application listing and approve/reject workflow.
 - Approval creates a registry school record, pending subscription and one-time activation key (only its SHA-256 hash is stored).
 - Activation key is returned only in the approval response and expires after 72 hours.
-- Approval does not create external resources or activate school-admin access.
+- Approval does not create external resources or activate school-admin access. The application is marked PROCESSING_APPROVAL before its multi-sheet writes; if Apps Script stops part-way through, it remains locked for manual reconciliation rather than allowing a retry that could create duplicate school records. This is a recovery safeguard, not an automatic transaction.
 
 ## API actions
 
@@ -36,4 +36,4 @@ No Apps Script project, spreadsheet, deployment, real plan, school or credential
 
 ## Security cautions
 
-The application throttle is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Test LockService behavior and transactional recovery: Apps Script Sheets writes are not a multi-sheet database transaction. Review duplicate submissions and partial approval failures before production.
+The application throttle is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Test LockService behavior and transactional recovery: Apps Script Sheets writes are not a multi-sheet database transaction. A PROCESSING_APPROVAL application requires manual inspection of Schools, Subscriptions and ActivationKeys; revoke any orphaned key and reconcile rows before changing its status. Do not simply reset it to PENDING.
