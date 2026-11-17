@@ -88,8 +88,10 @@ function listSchoolFeatureAccess_(schoolId) {
  const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
  const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
  const now=new Date(),features=listFeatureCatalogue_().map(f=>{
-  const a=amap[String(f.feature_id)]||null;
-  const result=evaluateFeatureAccess_({userId:'platform-view',schoolId:schoolId,sessionValidated:true},f,
+  const rawAssignment=amap[String(f.feature_id)]||null;
+  const a=rawAssignment?Object.assign({},rawAssignment,{enabled:rawAssignment.enabled===true||String(rawAssignment.enabled).toUpperCase()==='TRUE'}):null;
+  const policyFeature=Object.assign({},f,{platform_enabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE'});
+  const result=evaluateFeatureAccess_({userId:'platform-view',schoolId:schoolId,sessionValidated:true},policyFeature,
    accessSubscription,entitlements.has(String(f.feature_id)),a,now);
   return {featureId:f.feature_id,name:f.name,description:f.description,category:f.category,
    implementationStatus:f.implementation_status,platformEnabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE',
