@@ -10,7 +10,9 @@ const REGISTRY_TABLES = {
   SchoolFeatureAssignments:['school_id','feature_id','enabled','source','starts_at','ends_at','reason','changed_by','changed_at'],
   ActivationKeys:['key_id','school_id','key_hash','expires_at','used_at','revoked_at','created_by'],
   PlatformAudit:['audit_id','actor_user_id','action','target_type','target_id','school_id','occurred_at','outcome','request_id','safe_metadata'],
-  PlatformSettings:['setting_key','setting_value','updated_by','updated_at']
+  PlatformSettings:['setting_key','setting_value','updated_by','updated_at'],
+  Sessions:['token_hash','user_id','role','created_at','expires_at','revoked_at','status'],
+  LoginAttempts:['email','attempted_at','success']
 };
 
 /** Run manually only after configuring a NEW VICORA-owned registry spreadsheet ID. */
