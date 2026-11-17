@@ -1,3 +1,731 @@
+/**
+ * VICORA School — complete Google Apps Script backend.
+ * Deployment: paste this entire file into the standalone Apps Script project's Code.gs.
+ * Keep appsscript.json as the project's separate manifest.
+ * Source modules are combined in dependency order; do not split when deploying.
+ */
+
+
+/* ==================== Registry.gs ==================== */
+
+const VICORA_REGISTRY_SPREADSHEET_ID='1muSofoVEsEjyK4pZAaJjeYSObaNrZPYTwXbbMosGlUw';
+const REGISTRY_SCHEMA_VERSION='4';
+const REGISTRY_TABLES={
+ Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
+ SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','created_at','region','idempotency_key'],
+ SchoolAdministrators:['administrator_id','school_id','user_id','role','status','created_at','name','email','password_salt','password_hash','password_iterations','updated_at','last_login_at'],
+ Plans:['plan_id','name','description','status','billing_period','limits_json','created_at','updated_at'],
+ Subscriptions:['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'],
+ FeatureCatalogue:['feature_id','name','description','category','implementation_status','platform_enabled','minimum_schema_version','created_at','updated_at'],
+ PlanFeatureEntitlements:['plan_id','feature_id','included','limits_json'],
+ SchoolFeatureAssignments:['school_id','feature_id','enabled','source','starts_at','ends_at','reason','changed_by','changed_at'],
+ ActivationKeys:['key_id','school_id','key_hash','expires_at','used_at','revoked_at','created_by','created_at','application_id'],
+ PlatformAudit:['audit_id','actor_user_id','action','target_type','target_id','school_id','occurred_at','outcome','request_id','safe_metadata'],
+ PlatformSettings:['setting_key','setting_value','updated_by','updated_at'],
+ Sessions:['token_hash','user_id','role','created_at','expires_at','revoked_at','status','school_id'],
+ LoginAttempts:['email','attempted_at','success'],
+ ApplicationAttempts:['email','attempted_at'],
+ ActivationAttempts:['email','attempted_at']
+};
+function setupRegistrySchema(){
+ const id=getRegistrySpreadsheetId_();
+ const ss=SpreadsheetApp.openById(id);
+ Object.keys(REGISTRY_TABLES).forEach(name=>{
+  let sheet=ss.getSheetByName(name);if(!sheet)sheet=ss.insertSheet(name);const headers=REGISTRY_TABLES[name];
+  if(sheet.getLastRow()===0){sheet.getRange(1,1,1,headers.length).setValues([headers]);sheet.setFrozenRows(1);}
+  else{const existing=sheet.getRange(1,1,1,Math.max(sheet.getLastColumn(),1)).getValues()[0].map(v=>String(v||'').trim()),missing=headers.filter(h=>existing.indexOf(h)===-1);
+   if(missing.length)sheet.getRange(1,existing.length+1,1,missing.length).setValues([missing]);}
+ });
+ PropertiesService.getScriptProperties().setProperty('VICORA_REGISTRY_SCHEMA_VERSION',REGISTRY_SCHEMA_VERSION);
+ return {ok:true,schemaVersion:REGISTRY_SCHEMA_VERSION,tables:Object.keys(REGISTRY_TABLES)};
+}
+function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_REGISTRY_SPREADSHEET_ID;}
+function getRegistrySpreadsheet_(){return SpreadsheetApp.openById(getRegistrySpreadsheetId_());}
+
+/* ==================== Validation.gs ==================== */
+
+function requireText_(value, field, maxLength) {
+  const text = String(value == null ? '' : value).trim();
+  if (!text || text.length > (maxLength || 200)) {
+    const err = new Error('Invalid ' + field + '.');
+    err.code = 'VALIDATION_ERROR'; err.status = 422; throw err;
+  }
+  return text;
+}
+
+function requireFeatureKey_(value) {
+  const key = requireText_(value,'feature key',80);
+  if (!/^[a-z][a-z0-9_]*$/.test(key)) {
+    const err = new Error('Feature keys must use lowercase letters, numbers and underscores.');
+    err.code = 'VALIDATION_ERROR'; err.status = 422; throw err;
+  }
+  return key;
+}
+
+function parseBoolean_(value, field) {
+  if (value !== true && value !== false) {
+    const err = new Error(field + ' must be a boolean.');
+    err.code = 'VALIDATION_ERROR'; err.status = 422; throw err;
+  }
+  return value;
+}
+
+/* ==================== Audit.gs ==================== */
+
+/** Append-only platform audit writer. Never pass secrets or tokens in metadata. */
+function appendAudit_(action,targetType,targetId,outcome,metadata,principal) {
+ const safe=metadata||{};
+ if(!safe||typeof safe!=='object'||Array.isArray(safe)||containsSensitiveAuditKey_(safe))
+  throw new Error('Audit metadata contains a prohibited secret-like field.');
+ const encoded=JSON.stringify(safe),actor=principal&&principal.userId?String(principal.userId):'system';
+ const schoolId=principal&&principal.schoolId?String(principal.schoolId):'';
+ const sheet=getRegistrySpreadsheet_().getSheetByName('PlatformAudit');
+ sheet.appendRow([Utilities.getUuid(),actor,action,targetType,targetId,schoolId,new Date().toISOString(),outcome,Utilities.getUuid(),encoded]);
+}
+function containsSensitiveAuditKey_(value) {
+ if(!value||typeof value!=='object')return false;
+ return Object.keys(value).some(key=>/password|token|secret|credential|hash|activationkey/i.test(key)||containsSensitiveAuditKey_(value[key]));
+}
+
+/* ==================== Auth.gs ==================== */
+
+/** Password and session security for platform and school administrators. */
+const AUTH_ITERATIONS=120000,AUTH_SESSION_HOURS=8,AUTH_MAX_FAILURES=8,AUTH_WINDOW_MINUTES=15;
+function bootstrapSuperAdmin() {
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_HASH'))throw new Error('Super Admin is already bootstrapped.');
+ // One-time setup gate: this secret is never sent to the browser or used as a login token.
+ const platformKey=String(props.getProperty('VICORA_PLATFORM_ADMIN_KEY')||'');
+ if(platformKey.length<32)throw new Error('Set VICORA_PLATFORM_ADMIN_KEY in Script Properties to a unique secret of at least 32 characters before bootstrapping.');
+ const email=String(props.getProperty('VICORA_BOOTSTRAP_EMAIL')||'').trim().toLowerCase(),password=String(props.getProperty('VICORA_BOOTSTRAP_PASSWORD')||'');
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error('Set a valid VICORA_BOOTSTRAP_EMAIL first.');
+ if(password.length<14||password.length>256)throw new Error('Bootstrap password must be 14–256 characters.');
+ const salt=randomToken_(),hash=pbkdf2_(password,salt,AUTH_ITERATIONS);
+ props.setProperties({VICORA_SUPER_ADMIN_EMAIL:email,VICORA_SUPER_ADMIN_PASSWORD_HASH:hash,VICORA_SUPER_ADMIN_PASSWORD_SALT:salt,VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS:String(AUTH_ITERATIONS)});
+ props.deleteProperty('VICORA_BOOTSTRAP_PASSWORD');props.deleteProperty('VICORA_BOOTSTRAP_EMAIL');
+ // Consume the one-time platform setup key after the first administrator is created.
+ props.deleteProperty('VICORA_PLATFORM_ADMIN_KEY');
+ appendAudit_('SYSTEM_BOOTSTRAP','PLATFORM','super_admin','SUCCESS',{email:email});
+ return {ok:true,message:'Initial Super Admin created. Temporary bootstrap properties were removed.'};
+}
+function authenticateSuperAdmin_(email,password) {
+ const normalized=String(email||'').trim().toLowerCase(),attemptRow=enforceLoginRateLimit_(normalized);
+ const props=PropertiesService.getScriptProperties(),expectedEmail=props.getProperty('VICORA_SUPER_ADMIN_EMAIL')||'';
+ const salt=props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_SALT')||'',expectedHash=props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_HASH')||'';
+ const iterations=Number(props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS')||AUTH_ITERATIONS);
+ const supplied=pbkdf2_(String(password||''),salt||randomToken_(),salt?iterations:AUTH_ITERATIONS);
+ const valid=normalized===expectedEmail&&constantTimeEqual_(supplied,expectedHash)&&!!expectedHash;
+ recordLoginAttempt_(normalized,valid,attemptRow);
+ if(!valid){appendAudit_('SUPER_ADMIN_LOGIN','PLATFORM','super_admin','DENIED',{email:normalized});throw authError_('INVALID_CREDENTIALS','Email or password is incorrect.',401);}
+ const now=new Date(),expires=new Date(now.getTime()+AUTH_SESSION_HOURS*3600000),rawToken=randomToken_()+randomToken_();
+ createSession_(rawToken,'platform-super-admin','SUPER_ADMIN','',now,expires);
+ appendAudit_('SUPER_ADMIN_LOGIN','PLATFORM','super_admin','SUCCESS',{});
+ return {token:rawToken,expiresAt:expires.toISOString(),role:'SUPER_ADMIN'};
+}
+function createSession_(rawToken,userId,role,schoolId,now,expires) {
+ const sheet=getRegistrySpreadsheet_().getSheetByName('Sessions'),headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(String);
+ const record={token_hash:sha256_(rawToken),user_id:userId,role:role,created_at:now.toISOString(),expires_at:expires.toISOString(),revoked_at:'',status:'ACTIVE',school_id:schoolId||''};
+ sheet.appendRow(headers.map(h=>record[h]===undefined?'':record[h]));
+}
+function requireSession_(rawToken) {
+ if(!rawToken||String(rawToken).length<40)throw authError_('UNAUTHENTICATED','A valid session is required.',401);
+ const sheet=getRegistrySpreadsheet_().getSheetByName('Sessions'),values=sheet.getDataRange().getValues(),headers=values[0].map(String),hash=sha256_(String(rawToken));
+ for(let i=1;i<values.length;i++)if(constantTimeEqual_(String(values[i][headers.indexOf('token_hash')]),hash)){
+  const row=values[i],expires=new Date(row[headers.indexOf('expires_at')]).getTime();
+  if(row[headers.indexOf('status')]!=='ACTIVE'||row[headers.indexOf('revoked_at')]||!expires||expires<=Date.now())throw authError_('SESSION_EXPIRED','Session is expired or revoked.',401);
+  return {userId:String(row[headers.indexOf('user_id')]),role:String(row[headers.indexOf('role')]),schoolId:String(row[headers.indexOf('school_id')]||''),sessionValidated:true,row:i+1};
+ }
+ throw authError_('UNAUTHENTICATED','A valid session is required.',401);
+}
+function revokeSession_(principal,rawToken) {
+ const sheet=getRegistrySpreadsheet_().getSheetByName('Sessions'),headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(String),row=principal.row;
+ sheet.getRange(row,headers.indexOf('revoked_at')+1).setValue(new Date().toISOString());sheet.getRange(row,headers.indexOf('status')+1).setValue('REVOKED');
+ appendAudit_(principal.role+'_LOGOUT',principal.role,principal.userId,'SUCCESS',{});
+ return {ok:true};
+}
+function pbkdf2_(password,salt,iterations) {
+ const key=Utilities.newBlob(String(password)).getBytes(),saltBytes=Utilities.newBlob(String(salt)).getBytes().concat([0,0,0,1]);
+ let u=Utilities.computeHmacSha256Signature(saltBytes,key),t=u.slice();
+ for(let i=1;i<iterations;i++){u=Utilities.computeHmacSha256Signature(u,key);for(let j=0;j<t.length;j++)t[j]=t[j]^u[j];}
+ return Utilities.base64EncodeWebSafe(t);
+}
+function randomToken_(){return [Utilities.getUuid(),Utilities.getUuid(),Utilities.getUuid(),Utilities.getUuid()].join('').replace(/-/g,'');}
+function sha256_(value){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(value)));}
+function constantTimeEqual_(a,b){a=String(a||'');b=String(b||'');let d=a.length^b.length;for(let i=0,n=Math.max(a.length,b.length);i<n;i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
+function enforceLoginRateLimit_(email) {
+ // Reserve an attempt while holding the lock. This closes the race where many
+ // concurrent requests all passed the limit check before any failure was saved.
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('LoginAttempts');
+  const values=sheet.getDataRange().getValues(),cutoff=Date.now()-AUTH_WINDOW_MINUTES*60000;
+  let failures=0;
+  for(let i=1;i<values.length;i++)
+   if(String(values[i][0])===email&&values[i][2]===false&&new Date(values[i][1]).getTime()>cutoff)failures++;
+  if(failures>=AUTH_MAX_FAILURES)throw authError_('RATE_LIMITED','Too many failed attempts. Try again later.',429);
+  sheet.appendRow([email,new Date().toISOString(),false]);
+  return sheet.getLastRow();
+ } finally {lock.releaseLock();}
+}
+function recordLoginAttempt_(email,success,rowNumber) {
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('LoginAttempts');
+  if(!rowNumber||rowNumber<2||rowNumber>sheet.getLastRow())throw new Error('Login attempt reservation was not found.');
+  const storedEmail=String(sheet.getRange(rowNumber,1).getValue());
+  if(storedEmail!==email)throw new Error('Login attempt reservation mismatch.');
+  sheet.getRange(rowNumber,3).setValue(success===true);
+ } finally {lock.releaseLock();}
+}
+function authError_(code,message,status){const e=new Error(message);e.code=code;e.status=status;return e;}
+
+/* ==================== Applications.gs ==================== */
+
+/** Public school applications and Super Admin review/approval.
+ * Approval creates registry metadata only; it does not provision external resources.
+ */
+const APPLICATION_WINDOW_MINUTES = 60;
+const APPLICATION_MAX_PER_EMAIL = 3;
+const ACTIVATION_KEY_HOURS = 72;
+
+function submitSchoolApplication_(input) {
+  input = input || {};
+  const name = requireText_(input.schoolName,'school name',180);
+  const type = requireText_(input.schoolType,'school type',40);
+  const applicant = requireText_(input.applicantName,'applicant name',120);
+  const email = requireText_(input.applicantEmail,'applicant email',180).toLowerCase();
+  const phone = requireText_(input.applicantPhone,'applicant phone',40);
+  const region = requireText_(input.region || 'Nigeria','region',100);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid applicant email is required.',422);
+  if (!/^[0-9+() .-]{7,40}$/.test(phone)) throw appError_('VALIDATION_ERROR','A valid contact phone is required.',422);
+  if (['PRIMARY','SECONDARY','NURSERY_PRIMARY','COMBINED','OTHER'].indexOf(type) < 0)
+    throw appError_('VALIDATION_ERROR','Unsupported school type.',422);
+
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss=getRegistrySpreadsheet_();
+    const attempts=ss.getSheetByName('ApplicationAttempts');
+    const idempotencyKey=String(input.idempotencyKey || '').trim();
+    if(idempotencyKey && !/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))
+      throw appError_('VALIDATION_ERROR','Invalid application request reference.',422);
+    const sheet=ss.getSheetByName('SchoolApplications');
+    const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(String);
+    const all=sheet.getDataRange().getValues();
+    if(idempotencyKey) {
+      const idx=headers.indexOf('idempotency_key');
+      if(idx>=0) for(let i=1;i<all.length;i++) if(String(all[i][idx])===idempotencyKey)
+        return {applicationId:all[i][headers.indexOf('application_id')],reviewStatus:String(all[i][headers.indexOf('review_status')])};
+    }
+    const cutoff=Date.now()-APPLICATION_WINDOW_MINUTES*60*1000;
+    const rows=attempts.getDataRange().getValues();
+    let count=0;
+    for(let i=1;i<rows.length;i++) {
+      if(String(rows[i][0])===email && new Date(rows[i][1]).getTime()>cutoff) count++;
+    }
+    if(count>=APPLICATION_MAX_PER_EMAIL) throw appError_('RATE_LIMITED','Too many applications from this email. Try again later.',429);
+    const appId='app_'+Utilities.getUuid().replace(/-/g,'');
+    const now=new Date().toISOString();
+    const record={
+      application_id:appId,requested_name:name,school_type:type,applicant_name:applicant,
+      applicant_email:email,applicant_phone:phone,region:region,review_status:'PENDING',
+      reviewed_by:'',reviewed_at:'',review_notes:'',resulting_school_id:'',created_at:now,
+      idempotency_key:idempotencyKey
+    };
+    sheet.appendRow(headers.map(h=>record[h]===undefined?'':record[h]));
+    attempts.appendRow([email,now]);
+    appendAudit_('SCHOOL_APPLICATION_SUBMITTED','APPLICATION',appId,'SUCCESS',{schoolName:name});
+    return {applicationId:appId,reviewStatus:'PENDING'};
+  } finally { lock.releaseLock(); }
+}
+
+function listSchoolApplications_() {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('SchoolApplications');
+  const values=sheet.getDataRange().getValues();
+  if(values.length<2) return [];
+  const headers=values[0].map(String);
+  const allowed=['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','region','review_status','reviewed_at','review_notes','resulting_school_id','created_at'];
+  return values.slice(1).filter(r=>r[0]).map(r=>{
+    const item={}; allowed.forEach(k=>{const i=headers.indexOf(k);if(i>=0)item[k]=r[i];});return item;
+  });
+}
+
+function reviewSchoolApplication_(principal,input) {
+  requirePlatformRole_(principal);
+  const applicationId=requireText_(input.applicationId,'application ID',100);
+  const decision=requireText_(input.decision,'decision',20).toUpperCase();
+  const reason=requireText_(input.reason,'review reason',500);
+  if(['APPROVE','REJECT'].indexOf(decision)<0) throw appError_('VALIDATION_ERROR','Decision must be APPROVE or REJECT.',422);
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss=getRegistrySpreadsheet_();
+    const appSheet=ss.getSheetByName('SchoolApplications');
+    const appValues=appSheet.getDataRange().getValues();
+    const ah=appValues[0].map(String);
+    const rowIndex=appValues.findIndex((r,i)=>i>0 && String(r[ah.indexOf('application_id')])===applicationId);
+    if(rowIndex<1) throw appError_('NOT_FOUND','Application was not found.',404);
+    const row=appValues[rowIndex];
+    const statusIndex=ah.indexOf('review_status');
+    if(String(row[statusIndex])!=='PENDING') throw appError_('CONFLICT','This application has already been reviewed.',409);
+    const now=new Date().toISOString();
+    let schoolId='';
+    let rawActivationKey='';
+    if(decision==='APPROVE') {
+      const planId=requireText_(input.planId,'plan ID',100);
+      const planSheet=ss.getSheetByName('Plans');
+      const plans=planSheet.getDataRange().getValues();
+      const ph=plans[0].map(String);
+      const plan=plans.slice(1).find(r=>String(r[ph.indexOf('plan_id')])===planId && String(r[ph.indexOf('status')])==='ACTIVE');
+      if(!plan) throw appError_('VALIDATION_ERROR','Select an existing ACTIVE plan.',422);
+      // Claim the application before multi-sheet writes. Sheets are not transactional;
+      // a PROCESSING_APPROVAL row requires manual reconciliation rather than unsafe retry.
+      appSheet.getRange(rowIndex+1,statusIndex+1).setValue('PROCESSING_APPROVAL');
+      schoolId='sch_'+Utilities.getUuid().replace(/-/g,'');
+      const schoolSheet=ss.getSheetByName('Schools');
+      const sh=schoolSheet.getRange(1,1,1,schoolSheet.getLastColumn()).getValues()[0].map(String);
+      const school={
+        school_id:schoolId,legal_name:row[ah.indexOf('requested_name')],display_name:row[ah.indexOf('requested_name')],
+        school_type:row[ah.indexOf('school_type')],contact_email:row[ah.indexOf('applicant_email')],
+        contact_phone:row[ah.indexOf('applicant_phone')],status:'ACTIVATION_PENDING',
+        created_at:now,updated_at:now,region:row[ah.indexOf('region')] || 'Nigeria',timezone:'Africa/Lagos'
+      };
+      schoolSheet.appendRow(sh.map(k=>school[k]===undefined?'':school[k]));
+      const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
+      const subSheet=ss.getSheetByName('Subscriptions');
+      const suh=subSheet.getRange(1,1,1,subSheet.getLastColumn()).getValues()[0].map(String);
+      const sub={subscription_id:subscriptionId,school_id:schoolId,plan_id:planId,status:'PENDING_ACTIVATION',starts_at:'',trial_ends_at:'',current_period_ends_at:'',grace_ends_at:'',suspended_at:'',cancelled_at:'',created_at:now,updated_at:now};
+      subSheet.appendRow(suh.map(k=>sub[k]===undefined?'':sub[k]));
+      rawActivationKey=createActivationKey_();
+      const keySheet=ss.getSheetByName('ActivationKeys');
+      const kh=keySheet.getRange(1,1,1,keySheet.getLastColumn()).getValues()[0].map(String);
+      const keyRecord={key_id:'key_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,key_hash:sha256_(rawActivationKey),
+        expires_at:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),used_at:'',revoked_at:'',
+        created_by:principal.userId,created_at:now,application_id:applicationId};
+      keySheet.appendRow(kh.map(k=>keyRecord[k]===undefined?'':keyRecord[k]));
+    }
+    appSheet.getRange(rowIndex+1,statusIndex+1).setValue(decision==='APPROVE'?'APPROVED':'REJECTED');
+    const set=(field,value)=>{const i=ah.indexOf(field);if(i>=0)appSheet.getRange(rowIndex+1,i+1).setValue(value);};
+    set('reviewed_by',principal.userId);set('reviewed_at',now);set('review_notes',reason);set('resulting_school_id',schoolId);
+    appendAudit_(decision==='APPROVE'?'SCHOOL_APPLICATION_APPROVED':'SCHOOL_APPLICATION_REJECTED','APPLICATION',applicationId,'SUCCESS',
+      {schoolId:schoolId,planId:decision==='APPROVE'?String(input.planId):'',reason:reason});
+    return decision==='APPROVE'
+      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:'NOT_STARTED'}
+      : {applicationId:applicationId,status:'REJECTED'};
+  } finally { lock.releaseLock(); }
+}
+
+function createActivationKey_() {
+  const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,randomToken_()+randomToken_());
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/,'').toUpperCase();
+}
+function appError_(code,message,status) {
+  const e=new Error(message);e.code=code;e.status=status;return e;
+}
+
+/* ==================== Activation.gs ==================== */
+
+/** One-time school activation and first school administrator access. */
+const SCHOOL_SESSION_HOURS=8;
+function redeemActivationKey_(input) {
+  input=input||{};
+  const key=requireText_(input.activationKey,'activation key',200).trim().toUpperCase();
+  const email=requireText_(input.email,'administrator email',180).toLowerCase();
+  const name=requireText_(input.administratorName,'administrator name',120);
+  const password=String(input.password||'');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid administrator email is required.',422);
+  const platformEmail=String(PropertiesService.getScriptProperties().getProperty('VICORA_SUPER_ADMIN_EMAIL')||'').toLowerCase();
+  if(email===platformEmail) throw appError_('CONFLICT','Use a separate email for the school administrator account.',409);
+  enforceActivationRateLimit_(email);
+  if(password.length<14||password.length>256) throw appError_('VALIDATION_ERROR','Password must be 14–256 characters.',422);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try {
+    const ss=getRegistrySpreadsheet_();
+    const keySheet=ss.getSheetByName('ActivationKeys'), kv=keySheet.getDataRange().getValues(), kh=kv[0].map(String);
+    const hash=sha256_(key);
+    let keyRow=-1;
+    for(let i=1;i<kv.length;i++) if(constantTimeEqual_(String(kv[i][kh.indexOf('key_hash')]),hash)){keyRow=i+1;break;}
+    if(keyRow<2) throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
+    const record=kv[keyRow-1], schoolId=String(record[kh.indexOf('school_id')]);
+    const expires=new Date(record[kh.indexOf('expires_at')]).getTime();
+    if(record[kh.indexOf('revoked_at')]||!expires||expires<=Date.now())
+      throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
+
+    const schoolSheet=ss.getSheetByName('Schools'), sv=schoolSheet.getDataRange().getValues(), sh=sv[0].map(String);
+    const schoolIndex=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
+    if(schoolIndex<1) throw appError_('NOT_FOUND','The school linked to this key was not found.',404);
+    const school=sv[schoolIndex];
+    if(String(school[sh.indexOf('contact_email')]).toLowerCase()!==email)
+      throw appError_('FORBIDDEN','Use the contact email registered for this school.',403);
+
+    const admins=ss.getSheetByName('SchoolAdministrators'), av=admins.getDataRange().getValues(), ah=av[0].map(String);
+    const emailIndex=ah.indexOf('email'), schoolAdminIndex=ah.indexOf('school_id');
+    const existingIndex=av.findIndex((r,i)=>i>0&&String(r[emailIndex]).toLowerCase()===email);
+    const subs=ss.getSheetByName('Subscriptions'), subValues=subs.getDataRange().getValues(), subHeaders=subValues[0].map(String);
+    const subIndex=subValues.findIndex((r,i)=>i>0&&String(r[subHeaders.indexOf('school_id')])===schoolId&&
+      ['PENDING_ACTIVATION','ACTIVE'].indexOf(String(r[subHeaders.indexOf('status')]))>=0);
+    if(subIndex<1) throw appError_('CONFLICT','A pending or active school subscription was not found.',409);
+    const subRow=subIndex+1, subStatus=String(subValues[subIndex][subHeaders.indexOf('status')]);
+    const now=new Date().toISOString();
+    let userId='';
+
+    // A retry after a timed-out response, or after a partial Sheets write, may
+    // complete only the same school's existing administrator account.
+    if(existingIndex>0) {
+      const existing=av[existingIndex];
+      if(String(existing[schoolAdminIndex])!==schoolId)
+        throw appError_('CONFLICT','An administrator account already exists for this email.',409);
+      const active=String(existing[ah.indexOf('status')])==='ACTIVE';
+      const verifier=pbkdf2_(password,String(existing[ah.indexOf('password_salt')]),Number(existing[ah.indexOf('password_iterations')])||AUTH_ITERATIONS);
+      if(!active||!constantTimeEqual_(verifier,String(existing[ah.indexOf('password_hash')])))
+        throw appError_('CONFLICT','An activation attempt already created this administrator. Use the same password to safely finish activation.',409);
+      userId=String(existing[ah.indexOf('user_id')]);
+    } else {
+      if(String(school[sh.indexOf('status')])!=='ACTIVATION_PENDING'||record[kh.indexOf('used_at')])
+        throw appError_('CONFLICT','This school is not awaiting activation.',409);
+      const salt=randomToken_(), verifier=pbkdf2_(password,salt,AUTH_ITERATIONS);
+      userId='usr_'+Utilities.getUuid().replace(/-/g,'');
+      const admin={administrator_id:'adm_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,user_id:userId,
+        role:'SCHOOL_ADMIN',status:'ACTIVE',created_at:now,name:name,email:email,password_salt:salt,
+        password_hash:verifier,password_iterations:AUTH_ITERATIONS,updated_at:now,last_login_at:''};
+      admins.appendRow(ah.map(h=>admin[h]===undefined?'':admin[h]));
+    }
+
+    // If the key was already consumed, return success only when all activation
+    // records agree. This makes a lost HTTP response safe to retry.
+    if(record[kh.indexOf('used_at')]) {
+      if(String(school[sh.indexOf('status')])!=='ACTIVE'||subStatus!=='ACTIVE')
+        throw appError_('CONFLICT','Activation is partially complete and requires administrator reconciliation.',409);
+      return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE',alreadyActivated:true};
+    }
+
+    if(String(school[sh.indexOf('status')])!=='ACTIVATION_PENDING'&&String(school[sh.indexOf('status')])!=='ACTIVE')
+      throw appError_('CONFLICT','This school is not eligible for activation.',409);
+    // Complete the remaining writes idempotently. Sheets has no multi-tab
+    // transaction, so the same key + same admin password is required to retry.
+    if(subStatus==='PENDING_ACTIVATION') {
+      subs.getRange(subRow,subHeaders.indexOf('status')+1).setValue('ACTIVE');
+      if(!subValues[subIndex][subHeaders.indexOf('starts_at')])subs.getRange(subRow,subHeaders.indexOf('starts_at')+1).setValue(now);
+      subs.getRange(subRow,subHeaders.indexOf('updated_at')+1).setValue(now);
+    }
+    if(String(school[sh.indexOf('status')])!=='ACTIVE') {
+      schoolSheet.getRange(schoolIndex+1,sh.indexOf('status')+1).setValue('ACTIVE');
+      schoolSheet.getRange(schoolIndex+1,sh.indexOf('updated_at')+1).setValue(now);
+    }
+    keySheet.getRange(keyRow,kh.indexOf('used_at')+1).setValue(now);
+    appendAudit_('SCHOOL_ACTIVATED','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
+    return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE',alreadyActivated:false};
+  } finally {lock.releaseLock();}
+}
+
+function authenticateSchoolAdmin_(email,password) {
+  const normalized=String(email||'').trim().toLowerCase();
+  const attemptRow=enforceLoginRateLimit_(normalized);
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('SchoolAdministrators');
+  const values=sheet.getDataRange().getValues(),headers=values[0].map(String);
+  const emailIndex=headers.indexOf('email');
+  let match=null,rowNumber=-1;
+  for(let i=1;i<values.length;i++) if(String(values[i][emailIndex]).toLowerCase()===normalized){match=values[i];rowNumber=i+1;break;}
+  const active=!!match&&String(match[headers.indexOf('status')])==='ACTIVE';
+  const salt=active?String(match[headers.indexOf('password_salt')]):'';
+  const iterations=active?Number(match[headers.indexOf('password_iterations')]):AUTH_ITERATIONS;
+  const supplied=pbkdf2_(String(password||''),salt||randomToken_(),iterations||AUTH_ITERATIONS);
+  const valid=active&&constantTimeEqual_(supplied,String(match[headers.indexOf('password_hash')]));
+  recordLoginAttempt_(normalized,valid,attemptRow);
+  if(!valid) {
+    appendAudit_('SCHOOL_ADMIN_LOGIN','SCHOOL_ADMIN','email','DENIED',{email:normalized});
+    throw authError_('INVALID_CREDENTIALS','Email or password is incorrect.',401);
+  }
+  const now=new Date(),expires=new Date(now.getTime()+SCHOOL_SESSION_HOURS*3600000);
+  const rawToken=randomToken_()+randomToken_();
+  const userId=String(match[headers.indexOf('user_id')]),schoolId=String(match[headers.indexOf('school_id')]);
+  createSession_(rawToken,userId,'SCHOOL_ADMIN',schoolId,now,expires);
+  sheet.getRange(rowNumber,headers.indexOf('last_login_at')+1).setValue(now.toISOString());
+  appendAudit_('SCHOOL_ADMIN_LOGIN','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
+  return {token:rawToken,expiresAt:expires.toISOString(),role:'SCHOOL_ADMIN',schoolId:schoolId};
+}
+
+function getSchoolContext_(principal) {
+  requireSchoolAdmin_(principal);
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Schools'),values=sheet.getDataRange().getValues(),headers=values[0].map(String);
+  const row=values.find((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===principal.schoolId);
+  if(!row||String(row[headers.indexOf('status')])!=='ACTIVE') throw authError_('SCHOOL_INACTIVE','School access is not active.',403);
+  const fields=['school_id','legal_name','display_name','school_type','status','region','timezone'];
+  const result={};fields.forEach(k=>{const i=headers.indexOf(k);if(i>=0)result[k]=row[i];});
+  return result;
+}
+function requireSchoolAdmin_(principal) {
+  if(!principal||!principal.sessionValidated||principal.role!=='SCHOOL_ADMIN'||!principal.schoolId)
+    throw authError_('FORBIDDEN','School administrator permission is required.',403);
+}
+
+function enforceActivationRateLimit_(email) {
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('ActivationAttempts'),values=sheet.getDataRange().getValues(),cutoff=Date.now()-15*60*1000;
+  let attempts=0;
+  for(let i=1;i<values.length;i++)if(String(values[i][0])===email&&new Date(values[i][1]).getTime()>cutoff)attempts++;
+  if(attempts>=8)throw appError_('RATE_LIMITED','Too many activation attempts. Try again later.',429);
+  sheet.appendRow([email,new Date().toISOString()]);
+ } finally {lock.releaseLock();}
+}
+
+/* ==================== FeaturePolicy.gs ==================== */
+
+const FEATURE_STATES = {PLANNED:'PLANNED',AVAILABLE:'AVAILABLE',DEPRECATED:'DEPRECATED'};
+const SUBSCRIPTION_ALLOWED_STATES = ['TRIAL','ACTIVE','PAYMENT_DUE'];
+
+function evaluateFeatureAccess_(principal, feature, subscription, planEntitled, assignment, now) {
+  if (!principal || !principal.userId || !principal.schoolId || principal.sessionValidated !== true)
+    return {allowed:false,reason:'INVALID_PRINCIPAL'};
+  if (!feature || feature.implementation_status !== FEATURE_STATES.AVAILABLE || feature.platform_enabled !== true)
+    return {allowed:false,reason:'FEATURE_UNAVAILABLE'};
+  if (!subscription || SUBSCRIPTION_ALLOWED_STATES.indexOf(subscription.status) === -1)
+    return {allowed:false,reason:'SUBSCRIPTION_NOT_ACTIVE'};
+  const current = now || new Date();
+  if (subscription.status === 'TRIAL') {
+    const trialEnd = new Date(subscription.trial_ends_at || '').getTime();
+    if (!Number.isFinite(trialEnd) || trialEnd <= current.getTime()) return {allowed:false,reason:'TRIAL_EXPIRED'};
+  }
+  if (subscription.status === 'PAYMENT_DUE') {
+    const graceEnd = new Date(subscription.grace_ends_at || '').getTime();
+    if (!Number.isFinite(graceEnd) || graceEnd <= current.getTime()) return {allowed:false,reason:'PAYMENT_GRACE_EXPIRED'};
+  }
+  if (assignment && assignment.enabled === false)
+    return {allowed:false,reason:'SCHOOL_DISABLED'};
+  const explicitGrant = !!(assignment && assignment.enabled === true &&
+    (assignment.source === 'SUPER_ADMIN_GRANT' || assignment.source === 'SUPER_ADMIN_OVERRIDE'));
+  if (!planEntitled && !explicitGrant) return {allowed:false,reason:'NOT_ENTITLED'};
+  if (assignment && assignment.ends_at) {
+    const assignmentEnd = new Date(assignment.ends_at).getTime();
+    if (!Number.isFinite(assignmentEnd) || assignmentEnd <= current.getTime()) return {allowed:false,reason:'ASSIGNMENT_EXPIRED'};
+  }
+  if (assignment && assignment.starts_at) {
+    const assignmentStart = new Date(assignment.starts_at).getTime();
+    if (!Number.isFinite(assignmentStart)) return {allowed:false,reason:'ASSIGNMENT_NOT_STARTED'};
+    if (assignmentStart > current.getTime()) return {allowed:false,reason:'ASSIGNMENT_NOT_STARTED'};
+  }
+  return {allowed:true,reason:explicitGrant?'SUPER_ADMIN_GRANT':'PLAN_ENTITLEMENT'};
+}
+
+function requireTenantMatch_(principal, requestedSchoolId) {
+  if (!principal || principal.sessionValidated !== true || !principal.schoolId)
+    throw new Error('A validated server-side principal is required.');
+  if (requestedSchoolId && requestedSchoolId !== principal.schoolId) {
+    const err = new Error('Tenant boundary violation.');
+    err.code = 'TENANT_FORBIDDEN'; err.status = 403; throw err;
+  }
+  return principal.schoolId;
+}
+
+/* ==================== Governance.gs ==================== */
+
+/** Platform-controlled feature catalogue, plan entitlements and tenant grants. */
+function listFeatureCatalogue_() {
+ const sheet=getRegistrySpreadsheet_().getSheetByName('FeatureCatalogue'),values=sheet.getDataRange().getValues();
+ if(values.length<2)return [];
+ const h=values[0].map(String);
+ return values.slice(1).filter(r=>r[0]).map(r=>rowObject_(h,r));
+}
+function saveFeatureCatalogueItem_(principal,input) {
+ requirePlatformRole_(principal);
+ const id=requireFeatureKey_(input.featureId),name=requireText_(input.name,'feature name',120);
+ const description=requireText_(input.description,'feature description',500);
+ const category=requireText_(input.category,'feature category',60);
+ const status=String(input.implementationStatus||'PLANNED').toUpperCase();
+ if(['PLANNED','AVAILABLE','DEPRECATED'].indexOf(status)<0)throw appError_('VALIDATION_ERROR','Invalid implementation status.',422);
+ const enabled=parseBoolean_(input.platformEnabled,'platformEnabled');
+ if(status==='AVAILABLE'&&enabled&&!requireText_(input.verificationEvidence,'verification evidence',300))
+   throw appError_('VALIDATION_ERROR','Evidence is required before enabling an available capability.',422);
+ if(status!=='AVAILABLE'&&enabled)throw appError_('VALIDATION_ERROR','Only AVAILABLE capabilities can be platform-enabled.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('FeatureCatalogue'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('feature_id')])===id),now=new Date().toISOString();
+  const record={feature_id:id,name:name,description:description,category:category,implementation_status:status,platform_enabled:enabled,
+   minimum_schema_version:String(input.minimumSchemaVersion||'1'),created_at:idx>0?values[idx][h.indexOf('created_at')]:now,updated_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('FEATURE_CATALOGUE_SAVED','FEATURE',id,'SUCCESS',{status:status,platformEnabled:enabled,evidence:status==='AVAILABLE'?String(input.verificationEvidence):''},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function listPlans_() {
+ const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Plans'),values=sheet.getDataRange().getValues();
+ if(values.length<2)return [];
+ const h=values[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
+ return values.slice(1).filter(r=>r[0]).map(r=>{
+  const p=rowObject_(h,r);p.features=ev.slice(1).filter(x=>String(x[eh.indexOf('plan_id')])===String(p.plan_id)).map(x=>({featureId:x[eh.indexOf('feature_id')],included:x[eh.indexOf('included')]===true||String(x[eh.indexOf('included')]).toUpperCase()==='TRUE',limitsJson:x[eh.indexOf('limits_json')]}));return p;
+ });
+}
+function savePlan_(principal,input) {
+ requirePlatformRole_(principal);
+ const id=String(input.planId||'').trim()||('plan_'+Utilities.getUuid().replace(/-/g,''));
+ const name=requireText_(input.name,'plan name',100),description=String(input.description||'').trim().slice(0,500);
+ const status=String(input.status||'ACTIVE').toUpperCase();
+ if(['ACTIVE','INACTIVE','ARCHIVED'].indexOf(status)<0)throw appError_('VALIDATION_ERROR','Invalid plan status.',422);
+ const period=String(input.billingPeriod||'CUSTOM').toUpperCase();
+ if(['MONTHLY','QUARTERLY','ANNUAL','CUSTOM','FREE'].indexOf(period)<0)throw appError_('VALIDATION_ERROR','Invalid billing period.',422);
+ const limits=input.limits&&typeof input.limits==='object'?JSON.stringify(input.limits):'{}';
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('Plans'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('plan_id')])===id),now=new Date().toISOString();
+  const record={plan_id:id,name:name,description:description,status:status,billing_period:period,limits_json:limits,
+   created_at:idx>0?values[idx][h.indexOf('created_at')]:now,updated_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('PLAN_SAVED','PLAN',id,'SUCCESS',{status:status,billingPeriod:period},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function setPlanFeature_(principal,input) {
+ requirePlatformRole_(principal);
+ const planId=requireText_(input.planId,'plan ID',100),featureId=requireFeatureKey_(input.featureId);
+ const included=parseBoolean_(input.included,'included');
+ const catalogue=listFeatureCatalogue_().find(f=>String(f.feature_id)===featureId);
+ if(!catalogue||catalogue.implementation_status!=='AVAILABLE'||catalogue.platform_enabled!==true)
+   throw appError_('CONFLICT','Only platform-enabled AVAILABLE features can be added to a plan.',409);
+ const sheet=getRegistrySpreadsheet_().getSheetByName('Plans'),pv=sheet.getDataRange().getValues(),ph=pv[0].map(String);
+ if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId&&String(r[ph.indexOf('status')])==='ACTIVE'))
+   throw appError_('NOT_FOUND','An ACTIVE plan was not found.',404);
+ const ent=getRegistrySpreadsheet_().getSheetByName('PlanFeatureEntitlements'),values=ent.getDataRange().getValues(),h=values[0].map(String);
+ const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('plan_id')])===planId&&String(r[h.indexOf('feature_id')])===featureId);
+ const record={plan_id:planId,feature_id:featureId,included:included,limits_json:JSON.stringify(input.limits||{})};
+ if(idx>0)ent.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+ else ent.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+ appendAudit_('PLAN_FEATURE_CHANGED','PLAN',planId,'SUCCESS',{featureId:featureId,included:included},principal);
+ return record;
+}
+function listSchoolFeatureAccess_(schoolId) {
+ const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const subs=ss.getSheetByName('Subscriptions'),sv=subs.getDataRange().getValues(),sh=sv[0].map(String);
+ const subRow=sv.slice(1).find(r=>String(r[sh.indexOf('school_id')])===schoolId);
+ const subscription=subRow?rowObject_(sh,subRow):null;
+ const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)&&String(p.status)==='ACTIVE'):null;
+ const schoolEligible=school.status==='ACTIVE'||(school.status==='PAYMENT_DUE'&&subscription&&subscription.grace_ends_at&&new Date(subscription.grace_ends_at).getTime()>Date.now());
+ const accessSubscription=schoolEligible?subscription:null;
+ const entitlements=new Set((plan&&schoolEligible?(plan.features||[]):[]).filter(x=>x.included).map(x=>String(x.featureId)));
+ const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
+ const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
+ const now=new Date(),features=listFeatureCatalogue_().map(f=>{
+  const rawAssignment=amap[String(f.feature_id)]||null;
+  const a=rawAssignment?Object.assign({},rawAssignment,{enabled:rawAssignment.enabled===true||String(rawAssignment.enabled).toUpperCase()==='TRUE'}):null;
+  const policyFeature=Object.assign({},f,{platform_enabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE'});
+  const result=evaluateFeatureAccess_({userId:'platform-view',schoolId:schoolId,sessionValidated:true},policyFeature,
+   accessSubscription,entitlements.has(String(f.feature_id)),a,now);
+  return {featureId:f.feature_id,name:f.name,description:f.description,category:f.category,
+   implementationStatus:f.implementation_status,platformEnabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE',
+   planIncluded:entitlements.has(String(f.feature_id)),assignment:a?{enabled:a.enabled===true||String(a.enabled).toUpperCase()==='TRUE',source:a.source,startsAt:a.starts_at,endsAt:a.ends_at,reason:a.reason}:null,
+   allowed:result.allowed,reason:result.reason};
+ });
+ return {school:{schoolId:schoolId,name:school.display_name||school.legal_name,status:school.status},subscription:subscription,plan:plan?{planId:plan.plan_id,name:plan.name}:null,features:features};
+}
+function setSchoolFeatureAssignment_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100),featureId=requireFeatureKey_(input.featureId);
+ const enabled=parseBoolean_(input.enabled,'enabled'),reason=requireText_(input.reason,'reason',500);
+ const school=readSchool_(getRegistrySpreadsheet_(),schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const feature=listFeatureCatalogue_().find(f=>String(f.feature_id)===featureId);
+ if(!feature)throw appError_('NOT_FOUND','Feature was not found.',404);
+ if(enabled&&(feature.implementation_status!=='AVAILABLE'||!(feature.platform_enabled===true||String(feature.platform_enabled).toUpperCase()==='TRUE')))
+   throw appError_('CONFLICT','This capability is not available platform-wide.',409);
+ const source=String(input.source||'SUPER_ADMIN_OVERRIDE').toUpperCase();
+ if(['SUPER_ADMIN_GRANT','SUPER_ADMIN_OVERRIDE'].indexOf(source)<0)throw appError_('VALIDATION_ERROR','Invalid assignment source.',422);
+ const startDate=input.startsAt?new Date(input.startsAt):null,endDate=input.endsAt?new Date(input.endsAt):null;
+ if((startDate&&isNaN(startDate.getTime()))||(endDate&&isNaN(endDate.getTime())))throw appError_('VALIDATION_ERROR','Assignment dates must be valid dates.',422);
+ const startsAt=startDate?startDate.toISOString():'',endsAt=endDate?endDate.toISOString():'';
+ if(startsAt&&endsAt&&new Date(endsAt).getTime()<=new Date(startsAt).getTime())throw appError_('VALIDATION_ERROR','End date must be later than start date.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('SchoolFeatureAssignments'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId&&String(r[h.indexOf('feature_id')])===featureId);
+  const now=new Date().toISOString(),record={school_id:schoolId,feature_id:featureId,enabled:enabled,source:source,
+   starts_at:startsAt,ends_at:endsAt,reason:reason,changed_by:principal.userId,changed_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('SCHOOL_FEATURE_ASSIGNMENT_CHANGED','SCHOOL',schoolId,'SUCCESS',{featureId:featureId,enabled:enabled,source:source,reason:reason,startsAt:startsAt,endsAt:endsAt},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function readSchool_(ss,schoolId) {
+ const values=ss.getSheetByName('Schools').getDataRange().getValues(),h=values[0].map(String);
+ const row=values.slice(1).find(r=>String(r[h.indexOf('school_id')])===schoolId);
+ return row?rowObject_(h,row):null;
+}
+function rowObject_(headers,row) {const o={};headers.forEach((k,i)=>o[k]=row[i]);return o;}
+
+
+function getSchoolManagementDetail_(schoolId) {
+ const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const values=ss.getSheetByName('Subscriptions').getDataRange().getValues(),h=values[0].map(String);
+ const row=values.slice(1).filter(r=>String(r[h.indexOf('school_id')])===schoolId).sort((a,b)=>new Date(b[h.indexOf('created_at')]).getTime()-new Date(a[h.indexOf('created_at')]).getTime())[0];
+ const sub=row?rowObject_(h,row):null;
+ const plans=listPlans_(),plan=sub?plans.find(p=>String(p.plan_id)===String(sub.plan_id)):null;
+ const safeSchool={};['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone'].forEach(k=>{if(school[k]!==undefined)safeSchool[k]=school[k];});
+ const safeSub=sub?{}:null;if(safeSub) ['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'].forEach(k=>{if(sub[k]!==undefined)safeSub[k]=sub[k];});
+ return {school:safeSchool,subscription:safeSub,plan:plan?{planId:plan.plan_id,name:plan.name,status:plan.status}:null,
+   featureAccess:listSchoolFeatureAccess_(schoolId)};
+}
+function updateSchoolProfile_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Schools'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId);
+  if(idx<1)throw appError_('NOT_FOUND','School was not found.',404);
+  const allowed={display_name:120,legal_name:180,contact_email:180,contact_phone:40,region:100,timezone:80};
+  const changes={};
+  Object.keys(allowed).forEach(k=>{if(input[k]!==undefined){const v=requireText_(input[k],k,allowed[k]);if(k==='contact_email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw appError_('VALIDATION_ERROR','A valid contact email is required.',422);changes[k]=v;}});
+  if(!Object.keys(changes).length)throw appError_('VALIDATION_ERROR','No editable school profile fields were supplied.',422);
+  Object.keys(changes).forEach(k=>sheet.getRange(idx+1,h.indexOf(k)+1).setValue(changes[k]));
+  const now=new Date().toISOString();sheet.getRange(idx+1,h.indexOf('updated_at')+1).setValue(now);
+  appendAudit_('SCHOOL_PROFILE_UPDATED','SCHOOL',schoolId,'SUCCESS',{fields:Object.keys(changes)},principal);
+  return readSchool_(ss,schoolId);
+ } finally {lock.releaseLock();}
+}
+function setSchoolSubscriptionStatus_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100),status=requireText_(input.status,'subscription status',30).toUpperCase();
+ const reason=requireText_(input.reason,'subscription change reason',500);
+ const allowed=['TRIAL','ACTIVE','PAYMENT_DUE','EXPIRED','SUSPENDED','CANCELLED'];
+ if(allowed.indexOf(status)<0)throw appError_('VALIDATION_ERROR','Unsupported subscription status.',422);
+ const trialDate=input.trialEndsAt?new Date(input.trialEndsAt):null,graceDate=input.graceEndsAt?new Date(input.graceEndsAt):null;
+ if(trialDate&&isNaN(trialDate.getTime()))throw appError_('VALIDATION_ERROR','Trial end date is invalid.',422);
+ if(graceDate&&isNaN(graceDate.getTime()))throw appError_('VALIDATION_ERROR','Grace end date is invalid.',422);
+ if(status==='TRIAL'&&!trialDate)throw appError_('VALIDATION_ERROR','A trial end date is required for TRIAL status.',422);
+ if(status==='PAYMENT_DUE'&&!graceDate)throw appError_('VALIDATION_ERROR','A grace end date is required for PAYMENT_DUE status.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+  if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+  const sheet=ss.getSheetByName('Subscriptions'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId&&['PENDING_ACTIVATION','TRIAL','ACTIVE','PAYMENT_DUE','EXPIRED','SUSPENDED'].indexOf(String(r[h.indexOf('status')]))>=0);
+  if(idx<1)throw appError_('NOT_FOUND','An updatable subscription was not found.',404);
+  const row=idx+1,now=new Date().toISOString();
+  sheet.getRange(row,h.indexOf('status')+1).setValue(status);
+  sheet.getRange(row,h.indexOf('updated_at')+1).setValue(now);
+  if(status==='TRIAL'){
+   sheet.getRange(row,h.indexOf('trial_ends_at')+1).setValue(trialDate.toISOString());
+   if(!values[idx][h.indexOf('starts_at')])sheet.getRange(row,h.indexOf('starts_at')+1).setValue(now);
+  }
+  if(status==='PAYMENT_DUE')sheet.getRange(row,h.indexOf('grace_ends_at')+1).setValue(graceDate.toISOString());
+  const schoolSheet=ss.getSheetByName('Schools'),sv=schoolSheet.getDataRange().getValues(),sh=sv[0].map(String);
+  const sidx=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
+  const schoolState={TRIAL:'ACTIVE',ACTIVE:'ACTIVE',PAYMENT_DUE:'PAYMENT_DUE',EXPIRED:'EXPIRED',SUSPENDED:'SUSPENDED',CANCELLED:'CANCELLED'}[status];
+  schoolSheet.getRange(sidx+1,sh.indexOf('status')+1).setValue(schoolState);
+  schoolSheet.getRange(sidx+1,sh.indexOf('updated_at')+1).setValue(now);
+  appendAudit_('SCHOOL_SUBSCRIPTION_STATUS_CHANGED','SCHOOL',schoolId,'SUCCESS',{status:status,reason:reason,trialEndsAt:trialDate?trialDate.toISOString():'',graceEndsAt:graceDate?graceDate.toISOString():''},principal);
+  return {schoolId:schoolId,subscriptionStatus:status,schoolStatus:schoolState,updatedAt:now};
+ } finally {lock.releaseLock();}
+}
+
+/* ==================== Code.gs ==================== */
+
 const VICORA_API_VERSION='0.4.0';
 function doGet(e){
  const action=String((e&&e.parameter&&e.parameter.action)||'health');
