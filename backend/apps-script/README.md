@@ -32,7 +32,7 @@ All backend `.gs` modules have been combined, in dependency order, into `Code.gs
 - School admins can retrieve effective feature access for their own tenant; tenant ID is derived from the validated session.
 - Tenant provisioning source: school approval creates a separate operational spreadsheet and Drive folder, stores their IDs in the central registry, and creates the initial tenant tables. Provisioning records resource IDs incrementally so an interrupted setup can be resumed by reconciliation.
 - Tenant operational schema for students, staff, academic years, terms, classes, subjects, assessments, scores, fees, payments, timetables, homework, submissions, courses, lessons, announcements, parent accounts/links, notifications, documents, school settings and backups.
-- Feature-gated, tenant-scoped generic record list/get/create/update/archive APIs; school IDs are resolved from the validated server session, never from the request body.
+- Feature-gated, tenant-scoped generic record list/get/create/update/archive APIs; school IDs are resolved from the validated server session, never from the request body. Inputs use table-specific field allowlists, basic email/date/numeric checks, unique student admission/staff numbers, assessment score ceilings, and formula-injection protection.
 - Score approval endpoint, school overview counts, tenant backup creation/listing, and protected platform audit listing.
 - Default feature catalogue entries are seeded as PLANNED and disabled; a Super Admin must verify and enable a capability before it can be assigned to a plan or school.
 - Governance writes are audited with the authenticated actor, school target and reason.
