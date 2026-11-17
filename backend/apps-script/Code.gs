@@ -795,9 +795,7 @@ function provisionSchoolTenant_(schoolId,schoolName){
  const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
  if(!school)throw appError_('NOT_FOUND','School not found for provisioning.',404);
  if(school.operational_database_ref&&school.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
- const lock=LockService.getScriptLock();lock.waitLock(20000);
- try{
-  const fresh=readSchool_(ss,schoolId);
+ const fresh=readSchool_(ss,schoolId);
   if(fresh.operational_database_ref&&fresh.storage_root_ref)return {status:'ALREADY_PROVISIONED'};
   const safeName=String(schoolName||fresh.display_name||fresh.legal_name||'School').replace(/[\\\/:*?"<>|]/g,' ').slice(0,70);
   const folder=DriveApp.createFolder('VICORA - '+safeName+' ('+schoolId+')');
@@ -817,8 +815,7 @@ function provisionSchoolTenant_(schoolId,schoolName){
   schoolSheet.getRange(rowIndex+1,headers.indexOf('storage_root_ref')+1).setValue(folder.getId());
   schoolSheet.getRange(rowIndex+1,headers.indexOf('updated_at')+1).setValue(new Date().toISOString());
   appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:true,storageCreated:true});
-  return {status:'PROVISIONED'};
- }finally{lock.releaseLock();}
+ return {status:'PROVISIONED'};
 }
 function readSchool_(registry,schoolId){
  const sh=registry.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String);
