@@ -298,6 +298,7 @@ function reviewSchoolApplication_(principal,input) {
         created_at:now,updated_at:now,region:row[ah.indexOf('region')] || 'Nigeria',timezone:'Africa/Lagos'
       };
       schoolSheet.appendRow(sh.map(k=>school[k]===undefined?'':school[k]));
+      const provisioningResult=provisionSchoolTenant_(schoolId,String(school.display_name));
       const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
       const subSheet=ss.getSheetByName('Subscriptions');
       const suh=subSheet.getRange(1,1,1,subSheet.getLastColumn()).getValues()[0].map(String);
@@ -317,7 +318,7 @@ function reviewSchoolApplication_(principal,input) {
     appendAudit_(decision==='APPROVE'?'SCHOOL_APPLICATION_APPROVED':'SCHOOL_APPLICATION_REJECTED','APPLICATION',applicationId,'SUCCESS',
       {schoolId:schoolId,planId:decision==='APPROVE'?String(input.planId):'',reason:reason});
     return decision==='APPROVE'
-      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:'NOT_STARTED'}
+      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:provisioningResult.status}
       : {applicationId:applicationId,status:'REJECTED'};
   } finally { lock.releaseLock(); }
 }
