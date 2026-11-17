@@ -82,7 +82,8 @@ function listSchoolFeatureAccess_(schoolId) {
  const subRow=sv.slice(1).find(r=>String(r[sh.indexOf('school_id')])===schoolId);
  const subscription=subRow?rowObject_(sh,subRow):null;
  const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)&&String(p.status)==='ACTIVE'):null;
- const entitlements=new Set((plan&&school.status==='ACTIVE'?(plan.features||[]):[]).filter(x=>x.included).map(x=>String(x.featureId)));
+ const schoolEligible=school.status==='ACTIVE'||(school.status==='PAYMENT_DUE'&&subscription&&subscription.grace_ends_at&&new Date(subscription.grace_ends_at).getTime()>Date.now());
+ const entitlements=new Set((plan&&schoolEligible?(plan.features||[]):[]).filter(x=>x.included).map(x=>String(x.featureId)));
  const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
  const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
  const now=new Date(),features=listFeatureCatalogue_().map(f=>{
@@ -168,6 +169,7 @@ function setSchoolSubscriptionStatus_(principal,input) {
  if(allowed.indexOf(status)<0)throw appError_('VALIDATION_ERROR','Unsupported subscription status.',422);
  const trialDate=input.trialEndsAt?new Date(input.trialEndsAt):null;
  if(trialDate&&isNaN(trialDate.getTime()))throw appError_('VALIDATION_ERROR','Trial end date is invalid.',422);
+ if(status==='TRIAL'&&!trialDate)throw appError_('VALIDATION_ERROR','A trial end date is required for TRIAL status.',422);
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try {
   const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
@@ -179,7 +181,6 @@ function setSchoolSubscriptionStatus_(principal,input) {
   sheet.getRange(row,h.indexOf('status')+1).setValue(status);
   sheet.getRange(row,h.indexOf('updated_at')+1).setValue(now);
   if(status==='TRIAL'){
-   if(!trialDate)throw appError_('VALIDATION_ERROR','A trial end date is required for TRIAL status.',422);
    sheet.getRange(row,h.indexOf('trial_ends_at')+1).setValue(trialDate.toISOString());
    if(!values[idx][h.indexOf('starts_at')])sheet.getRange(row,h.indexOf('starts_at')+1).setValue(now);
   }
