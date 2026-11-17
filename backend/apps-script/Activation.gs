@@ -7,6 +7,8 @@ function redeemActivationKey_(input) {
   const name=requireText_(input.administratorName,'administrator name',120);
   const password=String(input.password||'');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid administrator email is required.',422);
+  const platformEmail=String(PropertiesService.getScriptProperties().getProperty('VICORA_SUPER_ADMIN_EMAIL')||'').toLowerCase();
+  if(email===platformEmail) throw appError_('CONFLICT','Use a separate email for the school administrator account.',409);
   if(password.length<14||password.length>256) throw appError_('VALIDATION_ERROR','Password must be 14–256 characters.',422);
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
