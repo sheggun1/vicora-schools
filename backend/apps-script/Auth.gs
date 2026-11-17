@@ -13,13 +13,13 @@ function bootstrapSuperAdmin() {
  return {ok:true,message:'Initial Super Admin created. Temporary bootstrap properties were removed.'};
 }
 function authenticateSuperAdmin_(email,password) {
- const normalized=String(email||'').trim().toLowerCase();enforceLoginRateLimit_(normalized);
+ const normalized=String(email||'').trim().toLowerCase(),attemptRow=enforceLoginRateLimit_(normalized);
  const props=PropertiesService.getScriptProperties(),expectedEmail=props.getProperty('VICORA_SUPER_ADMIN_EMAIL')||'';
  const salt=props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_SALT')||'',expectedHash=props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_HASH')||'';
  const iterations=Number(props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS')||AUTH_ITERATIONS);
  const supplied=pbkdf2_(String(password||''),salt||randomToken_(),salt?iterations:AUTH_ITERATIONS);
  const valid=normalized===expectedEmail&&constantTimeEqual_(supplied,expectedHash)&&!!expectedHash;
- recordLoginAttempt_(normalized,valid);
+ recordLoginAttempt_(normalized,valid,attemptRow);
  if(!valid){appendAudit_('SUPER_ADMIN_LOGIN','PLATFORM','super_admin','DENIED',{email:normalized});throw authError_('INVALID_CREDENTIALS','Email or password is incorrect.',401);}
  const now=new Date(),expires=new Date(now.getTime()+AUTH_SESSION_HOURS*3600000),rawToken=randomToken_()+randomToken_();
  createSession_(rawToken,'platform-super-admin','SUPER_ADMIN','',now,expires);
@@ -57,12 +57,28 @@ function randomToken_(){return [Utilities.getUuid(),Utilities.getUuid(),Utilitie
 function sha256_(value){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(value)));}
 function constantTimeEqual_(a,b){a=String(a||'');b=String(b||'');let d=a.length^b.length;for(let i=0,n=Math.max(a.length,b.length);i<n;i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
 function enforceLoginRateLimit_(email) {
- const sheet=getRegistrySpreadsheet_().getSheetByName('LoginAttempts'),values=sheet.getDataRange().getValues(),cutoff=Date.now()-AUTH_WINDOW_MINUTES*60000;let failures=0;
- for(let i=1;i<values.length;i++)if(String(values[i][0])===email&&values[i][2]===false&&new Date(values[i][1]).getTime()>cutoff)failures++;
- if(failures>=AUTH_MAX_FAILURES)throw authError_('RATE_LIMITED','Too many failed attempts. Try again later.',429);
-}
-function recordLoginAttempt_(email,success) {
+ // Reserve an attempt while holding the lock. This closes the race where many
+ // concurrent requests all passed the limit check before any failure was saved.
  const lock=LockService.getScriptLock();lock.waitLock(10000);
- try{getRegistrySpreadsheet_().getSheetByName('LoginAttempts').appendRow([email,new Date().toISOString(),success]);}finally{lock.releaseLock();}
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('LoginAttempts');
+  const values=sheet.getDataRange().getValues(),cutoff=Date.now()-AUTH_WINDOW_MINUTES*60000;
+  let failures=0;
+  for(let i=1;i<values.length;i++)
+   if(String(values[i][0])===email&&values[i][2]===false&&new Date(values[i][1]).getTime()>cutoff)failures++;
+  if(failures>=AUTH_MAX_FAILURES)throw authError_('RATE_LIMITED','Too many failed attempts. Try again later.',429);
+  sheet.appendRow([email,new Date().toISOString(),false]);
+  return sheet.getLastRow();
+ } finally {lock.releaseLock();}
+}
+function recordLoginAttempt_(email,success,rowNumber) {
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('LoginAttempts');
+  if(!rowNumber||rowNumber<2||rowNumber>sheet.getLastRow())throw new Error('Login attempt reservation was not found.');
+  const storedEmail=String(sheet.getRange(rowNumber,1).getValue());
+  if(storedEmail!==email)throw new Error('Login attempt reservation mismatch.');
+  sheet.getRange(rowNumber,3).setValue(success===true);
+ } finally {lock.releaseLock();}
 }
 function authError_(code,message,status){const e=new Error(message);e.code=code;e.status=status;return e;}
