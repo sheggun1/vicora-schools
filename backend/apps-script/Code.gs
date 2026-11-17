@@ -826,9 +826,10 @@ function provisionSchoolTenant_(schoolId,schoolName){
  if(databaseId){db=SpreadsheetApp.openById(databaseId);}
  else{
   db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');databaseId=db.getId();
-  DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
   registrySheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(databaseId);
  }
+ DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
+ /* Continue tenant schema initialization. */
  let first=db.getSheetByName('TenantInfo');
  if(!first){first=db.getSheets()[0];first.setName('TenantInfo');}
  if(first.getLastRow()===0)first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
