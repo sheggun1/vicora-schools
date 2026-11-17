@@ -11,7 +11,9 @@ This is a test plan, not evidence that tests have passed.
 - [ ] Applicant cannot set review state, school ID, plan or privileged role.
 - [ ] Only Super Admin can list/review; only PENDING applications can be reviewed.
 - [ ] Approval requires ACTIVE plan and creates ACTIVATION_PENDING school/subscription plus hashed expiring activation key.
-- [ ] Invalid, expired, revoked and already-used activation keys are rejected.
+- [ ] Invalid, expired and revoked activation keys are rejected.
+- [ ] A retry after a lost activation response returns success only for the same school administrator after password verification.
+- [ ] Partial activation writes can be safely resumed with the same activation key, registered email and original administrator password; mismatched credentials are rejected.
 - [ ] Activation attempts are rate-limited per email over a rolling 15-minute window.
 - [ ] Activation requires exact registered school contact email and a unique school-admin email.
 - [ ] Weak passwords rejected; password verifier uses salted PBKDF2 and plaintext is never stored.
@@ -24,6 +26,7 @@ This is a test plan, not evidence that tests have passed.
 - [ ] School context/features derive school ID from server session; client-supplied school IDs have no effect.
 - [ ] School admin cannot invoke platform routes.
 - [ ] Revoked, expired and wrong-role sessions are rejected.
+- [ ] Login throttling reserves attempts atomically under concurrency; abandoned reservations fail closed.
 - [ ] Login throttling and session revocation work under concurrency.
 
 ## Feature, plan and school governance
