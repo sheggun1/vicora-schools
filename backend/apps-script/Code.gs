@@ -16,7 +16,7 @@ const VICORA_CONFIG = Object.freeze({
 });
 
 /* ==================== Registry.gs ==================== */
-const REGISTRY_SCHEMA_VERSION='4';
+const REGISTRY_SCHEMA_VERSION='5';
 const REGISTRY_TABLES={
  Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
  SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
