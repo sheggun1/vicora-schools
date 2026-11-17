@@ -9,6 +9,7 @@ function redeemActivationKey_(input) {
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid administrator email is required.',422);
   const platformEmail=String(PropertiesService.getScriptProperties().getProperty('VICORA_SUPER_ADMIN_EMAIL')||'').toLowerCase();
   if(email===platformEmail) throw appError_('CONFLICT','Use a separate email for the school administrator account.',409);
+  enforceActivationRateLimit_(email);
   if(password.length<14||password.length>256) throw appError_('VALIDATION_ERROR','Password must be 14–256 characters.',422);
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
@@ -96,4 +97,15 @@ function getSchoolContext_(principal) {
 function requireSchoolAdmin_(principal) {
   if(!principal||!principal.sessionValidated||principal.role!=='SCHOOL_ADMIN'||!principal.schoolId)
     throw authError_('FORBIDDEN','School administrator permission is required.',403);
+}
+
+function enforceActivationRateLimit_(email) {
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('ActivationAttempts'),values=sheet.getDataRange().getValues(),cutoff=Date.now()-15*60*1000;
+  let attempts=0;
+  for(let i=1;i<values.length;i++)if(String(values[i][0])===email&&new Date(values[i][1]).getTime()>cutoff)attempts++;
+  if(attempts>=8)throw appError_('RATE_LIMITED','Too many activation attempts. Try again later.',429);
+  sheet.appendRow([email,new Date().toISOString()]);
+ } finally {lock.releaseLock();}
 }
