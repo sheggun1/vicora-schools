@@ -1,6 +1,16 @@
-# VICORA School — independent Apps Script registry scaffold
+# VICORA School — standalone Apps Script backend
 
 This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, data, spreadsheet, credentials, APIs or deployment dependency.
+
+## Simple deployment (one code file)
+
+1. Create a **standalone** Google Apps Script project named `VICORA School Backend`.
+2. Open `Code.gs` in this folder, copy its entire contents, and paste them into the project's single `Code.gs` file.
+3. Keep the project's `appsscript.json` manifest separately; Apps Script requires a manifest file and it is not JavaScript source.
+4. Save and run the documented setup functions only after adding the required Script Properties and authorizing the spreadsheet.
+5. Do not deploy publicly until the runtime and security checks below are complete.
+
+All backend `.gs` modules have been combined, in dependency order, into `Code.gs`. You do not need to create separate `.gs` files.
 
 ## Implemented in source
 
@@ -39,7 +49,7 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-The code is preconfigured to use the new VICORA-owned registry spreadsheet. `VICORA_REGISTRY_SPREADSHEET_ID` is defined in `Registry.gs`; an optional Script Properties value with the same name overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
+The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. `VICORA_REGISTRY_SPREADSHEET_ID` is defined in `Registry.gs`; an optional Script Properties value with the same name overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
 
 ## Important security and lifecycle notes
 
