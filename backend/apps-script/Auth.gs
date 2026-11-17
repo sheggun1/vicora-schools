@@ -3,12 +3,17 @@ const AUTH_ITERATIONS=120000,AUTH_SESSION_HOURS=8,AUTH_MAX_FAILURES=8,AUTH_WINDO
 function bootstrapSuperAdmin() {
  const props=PropertiesService.getScriptProperties();
  if(props.getProperty('VICORA_SUPER_ADMIN_PASSWORD_HASH'))throw new Error('Super Admin is already bootstrapped.');
+ // One-time setup gate: this secret is never sent to the browser or used as a login token.
+ const platformKey=String(props.getProperty('VICORA_PLATFORM_ADMIN_KEY')||'');
+ if(platformKey.length<32)throw new Error('Set VICORA_PLATFORM_ADMIN_KEY in Script Properties to a unique secret of at least 32 characters before bootstrapping.');
  const email=String(props.getProperty('VICORA_BOOTSTRAP_EMAIL')||'').trim().toLowerCase(),password=String(props.getProperty('VICORA_BOOTSTRAP_PASSWORD')||'');
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error('Set a valid VICORA_BOOTSTRAP_EMAIL first.');
  if(password.length<14||password.length>256)throw new Error('Bootstrap password must be 14–256 characters.');
  const salt=randomToken_(),hash=pbkdf2_(password,salt,AUTH_ITERATIONS);
  props.setProperties({VICORA_SUPER_ADMIN_EMAIL:email,VICORA_SUPER_ADMIN_PASSWORD_HASH:hash,VICORA_SUPER_ADMIN_PASSWORD_SALT:salt,VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS:String(AUTH_ITERATIONS)});
  props.deleteProperty('VICORA_BOOTSTRAP_PASSWORD');props.deleteProperty('VICORA_BOOTSTRAP_EMAIL');
+ // Consume the one-time platform setup key after the first administrator is created.
+ props.deleteProperty('VICORA_PLATFORM_ADMIN_KEY');
  appendAudit_('SYSTEM_BOOTSTRAP','PLATFORM','super_admin','SUCCESS',{email:email});
  return {ok:true,message:'Initial Super Admin created. Temporary bootstrap properties were removed.'};
 }
