@@ -70,7 +70,7 @@ const dialog=document.getElementById("schoolDialog");
 document.getElementById("newSchoolButton")?.addEventListener("click",()=>dialog?.showModal());
 document.getElementById("createSampleSchool")?.addEventListener("click",e=>{
  const form=document.getElementById("schoolForm");const name=document.getElementById("newSchoolName").value.trim();if(!name){e.preventDefault();return;}
- e.preventDefault();schools.push({id:`VCS-DEMO-${String(schools.length+1).padStart(3,"0")}`,name,type:document.getElementById("newSchoolType").value,status:"Pending",plan:"Not assigned",sample:true});
- grants[schools[schools.length-1].id]=new Set();form.reset();dialog.close();renderSchools();
+ e.preventDefault();const newSchool={id:`VCS-DEMO-${String(schools.length+1).padStart(3,"0")}`,name,type:document.getElementById("newSchoolType").value,status:"Pending",plan:"Not assigned",sample:true};schools.push(newSchool);
+ grants[newSchool.id]=new Set();const option=document.createElement("option");option.value=newSchool.id;option.textContent=`${newSchool.name} (sample)`;document.getElementById("featureSchool").append(option);form.reset();dialog.close();renderSchools();
 });
 renderSchools();
