@@ -11,20 +11,22 @@ Source-level contract only; no endpoint is deployed. Public routes accept no pri
 - `auth.me`, `auth.logout`: require sessionToken. Sessions are opaque, hashed at rest, eight-hour and revocable.
 
 ## School administrator
-- `school.context`: sessionToken only; returns the school bound to the validated session.
-- `school.features.list`: sessionToken only; returns effective features for the session's own school. Client-supplied school ID is ignored/not accepted.
+- `school.context`: sessionToken only; returns the school bound to the session.
+- `school.features.list`: sessionToken only; returns effective features for the session's own school.
 
 ## Platform Super Admin
 - `platform.applications.list`, `platform.applications.review`, `platform.schools`: require validated SUPER_ADMIN session.
-- `platform.features.list`: list catalogue.
-- `platform.features.save`: create/update capability metadata and platform availability. AVAILABLE + platformEnabled requires a verificationEvidence reference.
+- `platform.features.list`, `platform.features.save`: manage catalogue metadata and platform availability. AVAILABLE + platformEnabled requires a verificationEvidence reference.
 - `platform.plans.list`, `platform.plans.save`: list and create/update plans.
-- `platform.plans.feature.set`: assign/remove a feature entitlement for an ACTIVE plan; feature must be AVAILABLE and platform-enabled.
+- `platform.plans.feature.set`: assign/remove an entitlement for an ACTIVE plan; feature must be AVAILABLE and platform-enabled.
 - `platform.school.features.list`: sessionToken + schoolId; view effective entitlement and assignment.
-- `platform.school.features.set`: sessionToken, schoolId, featureId, enabled, reason, optional source/startsAt/endsAt. Source must be SUPER_ADMIN_GRANT or SUPER_ADMIN_OVERRIDE.
+- `platform.school.features.set`: sessionToken, schoolId, featureId, enabled, reason, optional source/startsAt/endsAt.
+- `platform.school.get`: sessionToken + schoolId; returns allowlisted school profile, subscription, plan summary and feature access. Internal storage references are not returned.
+- `platform.school.update`: sessionToken, schoolId and only editable profile fields (display_name, legal_name, contact_email, contact_phone, region, timezone).
+- `platform.school.subscription.set`: sessionToken, schoolId, status, reason; TRIAL requires trialEndsAt, PAYMENT_DUE requires graceEndsAt.
 
 ## Feature authorization
-A capability is allowed only when it is AVAILABLE and platform-enabled, the school and subscription are eligible, the plan includes it or an explicit Super Admin grant exists, no explicit school disable applies, and any assignment dates are in effect. This is enforced by the backend helper; feature-specific data routes must call the same policy before accessing tenant data.
+A capability is allowed only when it is AVAILABLE and platform-enabled, the school and subscription are eligible, the plan includes it or an explicit Super Admin grant exists, no explicit school disable applies, and any assignment dates are in effect. TRIAL expires at trialEndsAt. PAYMENT_DUE is allowed only through graceEndsAt. Feature-specific data routes must call the same policy before accessing tenant data.
 
 ## Security behavior
 - Passwords use salted PBKDF2-HMAC-SHA256 verifiers; never plaintext.
