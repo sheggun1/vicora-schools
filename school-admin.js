@@ -38,7 +38,7 @@ $("loginButton").addEventListener("click",async()=>{
   if(result.data.role!=="SCHOOL_ADMIN")throw new Error("This page is for school administrator accounts.");
   token=result.data.token;$("password").value="";
   await loadDashboard();$("loginPanel").classList.add("hidden");$("dashboard").classList.remove("hidden");
- }catch(e){token="";message("loginMessage",e.message+" If the browser reports a network/CORS error, the deployed API needs a verified same-origin proxy or supported hosting arrangement.",true);}
+ }catch(e){if(token){try{await api("auth.logout");}catch(_){}}token="";message("loginMessage",e.message+" If the browser reports a network/CORS error, the deployed API needs a verified same-origin proxy or supported hosting arrangement.",true);}
  finally{button.disabled=false;}
 });
 $("logoutButton").addEventListener("click",async()=>{
