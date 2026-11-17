@@ -43,3 +43,27 @@ Open `index.html` in a modern browser. The interface uses local static assets on
 - No attendance features in the initial scope.
 - No connection to the GTMC Portal repository, backend, spreadsheet, Drive, Apps Script project, credentials or deployment.
 - No paid hosting or database migration without explicit approval.
+
+
+## Frontend ↔ Apps Script connection
+
+The static frontend now calls the standalone VICORA School Apps Script web app directly.
+
+- API base URL is configured in the first lines of `app.js` as `VICORA_API_URL`.
+- Platform Admin sign-in calls `auth.login`; the frontend then validates the session with `auth.me`.
+- The session token is kept in browser `sessionStorage` and sent with protected requests. Signing out calls `auth.logout`.
+- The console loads live schools, feature catalogue, school feature access, plans, applications and audit events from the platform API. It no longer seeds fictional school records or local feature grants.
+- API calls use a text/plain JSON request body so the browser can make a CORS-simple POST to Apps Script. The Apps Script `doPost(e)` handler parses `e.postData.contents`.
+- Do not put Script Properties, passwords, bootstrap keys, registry IDs or tenant spreadsheet IDs in frontend files.
+
+### First connection check
+
+1. Deploy the latest `backend/apps-script/Code.gs` as a Google Apps Script Web App. The deployment must execute as the script owner and allow the intended frontend users to access it. Use the deployed `/exec` URL, not the editor-only `/dev` URL.
+2. Confirm the endpoint's GET health response reports `ok: true`.
+3. Open the static frontend and sign in using the one-time bootstrapped Platform Super Admin account.
+4. Confirm that the header reports a live registry connection and that school/feature/plan/audit data load.
+5. If the browser reports a network/CORS or non-JSON response, check the Web App access setting and redeploy the latest saved Apps Script version. Do not disable browser security or expose credentials to work around it.
+
+The API endpoint configured for the current frontend is the deployment URL supplied for this connection. If that deployment does not yet contain the latest backend source, create a new version under Apps Script > Deploy > Manage deployments > Edit > New version, then update `VICORA_API_URL` in `app.js` only if the deployment URL itself changes.
+
+This is an initial live connection of the Platform Super Admin console, not a completed school-user frontend. Teacher, student and parent portals, school-specific screens, registration form completion, and specialized academic/finance workflows remain separate frontend milestones.
