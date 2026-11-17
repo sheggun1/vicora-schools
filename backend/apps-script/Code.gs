@@ -783,7 +783,7 @@ const TENANT_TABLES={
  ParentStudentLinks:['record_id','parent_id','student_id','relationship','is_primary','created_at','updated_at','deleted_at'],
  Notifications:['record_id','recipient_type','recipient_id','title','message','channel','status','sent_at','created_at','deleted_at'],
  Documents:['record_id','owner_type','owner_id','file_name','mime_type','drive_file_id','category','uploaded_by','created_at','deleted_at'],
- SchoolSettings:['setting_key','setting_value','updated_by','updated_at'],
+ SchoolSettings:['record_id','setting_key','setting_value','updated_by','created_at','updated_at','deleted_at'],
  Backups:['record_id','file_id','file_name','created_by','created_at','status']
 };
 const TENANT_FEATURE_BY_TABLE={
