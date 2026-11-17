@@ -9,9 +9,10 @@ function evaluateFeatureAccess_(principal, feature, subscription, planEntitled, 
   if (!subscription || SUBSCRIPTION_ALLOWED_STATES.indexOf(subscription.status) === -1)
     return {allowed:false,reason:'SUBSCRIPTION_NOT_ACTIVE'};
   const current = now || new Date();
-  if (subscription.status === 'TRIAL' && subscription.trial_ends_at &&
-      new Date(subscription.trial_ends_at).getTime() < current.getTime())
+  if (subscription.status === 'TRIAL' && (!subscription.trial_ends_at || new Date(subscription.trial_ends_at).getTime() <= current.getTime()))
     return {allowed:false,reason:'TRIAL_EXPIRED'};
+  if (subscription.status === 'PAYMENT_DUE' && (!subscription.grace_ends_at || new Date(subscription.grace_ends_at).getTime() <= current.getTime()))
+    return {allowed:false,reason:'PAYMENT_GRACE_EXPIRED'};
   if (assignment && assignment.enabled === false)
     return {allowed:false,reason:'SCHOOL_DISABLED'};
   const explicitGrant = !!(assignment && assignment.enabled === true &&
