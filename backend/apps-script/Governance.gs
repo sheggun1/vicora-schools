@@ -81,8 +81,8 @@ function listSchoolFeatureAccess_(schoolId) {
  const subs=ss.getSheetByName('Subscriptions'),sv=subs.getDataRange().getValues(),sh=sv[0].map(String);
  const subRow=sv.slice(1).find(r=>String(r[sh.indexOf('school_id')])===schoolId);
  const subscription=subRow?rowObject_(sh,subRow):null;
- const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)):null;
- const entitlements=new Set((plan&&plan.features||[]).filter(x=>x.included).map(x=>String(x.featureId)));
+ const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)&&String(p.status)==='ACTIVE'):null;
+ const entitlements=new Set((plan&&school.status==='ACTIVE'?(plan.features||[]):[]).filter(x=>x.included).map(x=>String(x.featureId)));
  const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
  const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
  const now=new Date(),features=listFeatureCatalogue_().map(f=>{
@@ -108,7 +108,9 @@ function setSchoolFeatureAssignment_(principal,input) {
    throw appError_('CONFLICT','This capability is not available platform-wide.',409);
  const source=String(input.source||'SUPER_ADMIN_OVERRIDE').toUpperCase();
  if(['SUPER_ADMIN_GRANT','SUPER_ADMIN_OVERRIDE'].indexOf(source)<0)throw appError_('VALIDATION_ERROR','Invalid assignment source.',422);
- const startsAt=input.startsAt?new Date(input.startsAt).toISOString():'',endsAt=input.endsAt?new Date(input.endsAt).toISOString():'';
+ const startDate=input.startsAt?new Date(input.startsAt):null,endDate=input.endsAt?new Date(input.endsAt):null;
+ if((startDate&&isNaN(startDate.getTime()))||(endDate&&isNaN(endDate.getTime())))throw appError_('VALIDATION_ERROR','Assignment dates must be valid dates.',422);
+ const startsAt=startDate?startDate.toISOString():'',endsAt=endDate?endDate.toISOString():'';
  if(startsAt&&endsAt&&new Date(endsAt).getTime()<=new Date(startsAt).getTime())throw appError_('VALIDATION_ERROR','End date must be later than start date.',422);
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
