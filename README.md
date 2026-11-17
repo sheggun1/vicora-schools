@@ -17,7 +17,7 @@ This repository is the dedicated source of truth for VICORA School. It is not co
 
 Phase 1 foundation: product identity, responsive interface shell and architecture guardrails.
 
-The current interface is a front-end foundation only. Authentication, tenant provisioning, persistence, subscriptions and feature enforcement are not yet connected. Do not use it with real school data.
+The current interface remains a front-end prototype. An independent Apps Script registry scaffold now exists under backend/apps-script with registry schema definitions, feature-policy helpers and tenant-boundary checks. Authentication, API mutations, tenant provisioning and persistent school operations are not yet connected. The scaffold fails closed and must not be deployed for real school data.
 
 ## Local preview
 
