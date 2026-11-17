@@ -1,40 +1,39 @@
-# VICORA School — Apps Script registry and authentication scaffold
+# VICORA School — independent Apps Script registry scaffold
 
-Independent Apps Script source. No GTMC project or resource is used.
+This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, data, spreadsheet, credentials, APIs or deployment dependency.
 
 ## Implemented in source
 
-- Platform registry schema and non-destructive setup.
-- PBKDF2-HMAC-SHA256 password derivation (120,000 iterations).
-- Initial Super Admin bootstrap through temporary Script Properties.
-- Failed-login rate limit: eight failures per email in a rolling 15-minute window.
-- Opaque random session tokens; only SHA-256 token hashes are stored.
-- Eight-hour sessions and server-side revocation.
-- Append-only platform audit writer.
-- Authenticated API actions: auth.login, auth.me, auth.logout and platform.schools.
-- Feature policy and tenant-boundary helper.
+- Non-destructive registry schema (13 original tables plus application throttling).
+- Super Admin bootstrap, PBKDF2-HMAC-SHA256 password verifier, login throttling and revocable hashed sessions.
+- Append-only audit writer.
+- Public school application submission with validation, email-based rate limiting and optional idempotency reference.
+- Authenticated Super Admin application listing and approve/reject workflow.
+- Approval creates a registry school record, pending subscription and one-time activation key (only its SHA-256 hash is stored).
+- Activation key is returned only in the approval response and expires after 72 hours.
+- Approval does not create external resources or activate school-admin access.
 
-## Still a scaffold
+## API actions
 
-No Apps Script project or spreadsheet has been created, no deployment exists, and no runtime test has been performed in Google's environment. The API must not be used with real school data until Google Apps Script testing, security review, quota testing and backup/restore checks are complete.
+All requests are POST JSON to the eventual Apps Script web-app URL.
 
-## Setup — only after owner approval
+- Public: `{"action":"applications.submit","schoolName":"...","schoolType":"SECONDARY","applicantName":"...","applicantEmail":"...","applicantPhone":"...","region":"Nigeria","idempotencyKey":"optional-unique-reference"}`
+- Super Admin: `{"action":"platform.applications.list","sessionToken":"..."}`
+- Super Admin: `{"action":"platform.applications.review","sessionToken":"...","applicationId":"...","decision":"APPROVE","planId":"...","reason":"..."}`
+- Rejection uses `decision:"REJECT"` and a required reason; planId is not needed.
 
-1. Create a new Apps Script project and a new empty VICORA registry spreadsheet. Do not use any GTMC resource.
-2. Copy all source files and the manifest into that project.
-3. Set Script Property VICORA_REGISTRY_SPREADSHEET_ID to the ID of the new VICORA spreadsheet.
-4. Run setupRegistrySchema once. It creates missing tabs and headers without clearing rows.
-5. Set temporary Script Properties VICORA_BOOTSTRAP_EMAIL and VICORA_BOOTSTRAP_PASSWORD. Use a unique password of at least 14 characters. Run bootstrapSuperAdmin once. The function stores a PBKDF2-HMAC-SHA256 verifier and removes both temporary bootstrap properties. Do not paste credentials into chat, source code or GitHub.
-6. Confirm the resulting PlatformAudit event and remove any temporary setup notes.
+Supported school types: PRIMARY, SECONDARY, NURSERY_PRIMARY, COMBINED, OTHER.
 
-## API request examples
+## Registry schema update
 
-POST JSON action auth.login with email and password returns a session token once. Keep it private. Subsequent POST requests use action auth.me, auth.logout or platform.schools and include sessionToken. Never place session tokens in URLs or browser local storage. A production client should keep the token in memory and re-authenticate after expiry.
+Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. It adds the ApplicationAttempts table and extends the SchoolApplications and ActivationKeys headers without clearing existing rows. Do not use any GTMC spreadsheet or ID.
 
-## Security and operational cautions
+Create an ACTIVE plan in the Plans tab before approving an application. The approval creates the Schools row with status `ACTIVATION_PENDING`, a `PENDING_ACTIVATION` subscription and a hashed one-time key. The raw key is shown once to the authenticated Super Admin; deliver it securely to the applicant outside this API. Never put it in audit metadata or logs.
 
-Apps Script ContentService cannot set arbitrary HTTP status codes; the intended status is included as httpStatus in the JSON envelope. The Apps Script web app endpoint is not configured here. Protect the deployment and restrict access as tightly as the chosen client model allows.
+## Not yet implemented / not live
 
-The login throttle is per email, not per source IP; Apps Script does not expose a trustworthy client IP in this web-app handler. Add edge-level abuse controls before public exposure. Session storage and audit writes require concurrency tests. A production security review must validate PBKDF2 performance and all Google platform assumptions.
+No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant databases are provisioned. Activation-key redemption and school administrator account creation are not implemented. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. Do not use with real school data yet.
 
-No school provisioning, school admin auth, activation-key redemption, feature assignment mutation, billing, or tenant operational database is implemented yet. No attendance module, schema, route or permission exists.
+## Security cautions
+
+The application throttle is per email, not per IP. Add edge-level abuse controls before public exposure. Apps Script ContentService returns intended HTTP status in the JSON envelope. Test LockService behavior and transactional recovery: Apps Script Sheets writes are not a multi-sheet database transaction. Review duplicate submissions and partial approval failures before production.
