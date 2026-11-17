@@ -46,7 +46,7 @@ Authentication: `auth.login`, `auth.me`, `auth.logout`.
 School administrator: `school.context`, `school.features.list`, `school.overview`, `school.reports.summary`, `school.records.list`, `school.records.get`, `school.records.create`, `school.records.update`, `school.records.archive`, `school.scores.approve`, `school.backups.create`, `school.backups.list`.
 
 Platform Super Admin:
-- `platform.schools`, `platform.applications.list`, `platform.applications.review`
+- `platform.schools`, `platform.applications.list`, `platform.applications.review`, `platform.applications.recover` (Super Admin recovery of an approval interrupted after its school record was created)
 - `platform.features.list`, `platform.features.save`
 - `platform.plans.list`, `platform.plans.save`, `platform.plans.feature.set`
 - `platform.school.features.list`, `platform.school.features.set`
