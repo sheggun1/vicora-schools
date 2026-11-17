@@ -24,6 +24,14 @@ function doPost(e){
   if(action==='platform.schools'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchools_()});}
   if(action==='platform.applications.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolApplications_()});}
   if(action==='platform.applications.review'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:reviewSchoolApplication_(principal,body)});}
+  if(action==='school.features.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(principal.schoolId)});}
+  if(action==='platform.features.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listFeatureCatalogue_()});}
+  if(action==='platform.features.save'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:saveFeatureCatalogueItem_(principal,body)});}
+  if(action==='platform.plans.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listPlans_()});}
+  if(action==='platform.plans.save'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:savePlan_(principal,body)});}
+  if(action==='platform.plans.feature.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setPlanFeature_(principal,body)});}
+  if(action==='platform.school.features.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(requireText_(body.schoolId,'school ID',100))});}
+  if(action==='platform.school.features.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setSchoolFeatureAssignment_(principal,body)});}
   return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
  }catch(err){return jsonResponse_(err.status||500,{ok:false,error:err.code||'INTERNAL_ERROR',message:err.message||'Request failed.'});}
 }
