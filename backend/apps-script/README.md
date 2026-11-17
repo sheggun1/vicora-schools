@@ -61,7 +61,7 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. Edit `VICORA_CONFIG.registrySpreadsheetId` at the top of `Code.gs` to change the default; an optional Script Properties value named `VICORA_REGISTRY_SPREADSHEET_ID` overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended VICORA spreadsheet. Registry schema version 4 contains 15 tables and adds missing headers without clearing rows. It also seeds the platform feature catalogue with disabled PLANNED entries. Never use a GTMC spreadsheet or ID.
+The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. Edit `VICORA_CONFIG.registrySpreadsheetId` at the top of `Code.gs` to change the default; an optional Script Properties value named `VICORA_REGISTRY_SPREADSHEET_ID` overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended VICORA spreadsheet. Registry schema version 5 contains 15 tables and adds missing headers without clearing rows. It also seeds the platform feature catalogue with disabled PLANNED entries. Never use a GTMC spreadsheet or ID.
 
 Each approved school receives its own spreadsheet and Drive folder through `provisionSchoolTenant_`. The tenant schema is version 1. Apps Script manifest scopes include Google Sheets and Drive access. Tenant resource IDs are stored in `Schools.operational_database_ref` and `Schools.storage_root_ref` and are not returned to school users.
 
