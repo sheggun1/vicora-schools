@@ -17,7 +17,7 @@ This repository is the dedicated source of truth for VICORA School. It is not co
 
 Phase 1 foundation: product identity, responsive interface shell and architecture guardrails.
 
-The current interface remains a front-end prototype. An independent Apps Script registry scaffold now exists under backend/apps-script with registry schema definitions, feature-policy helpers and tenant-boundary checks. Authentication, API mutations, tenant provisioning and persistent school operations are not yet connected. The scaffold fails closed and must not be deployed for real school data.
+The current interface remains a front-end prototype. An independent Apps Script scaffold now exists under backend/apps-script with registry schema, PBKDF2 password verification, Super Admin bootstrap, login throttling, hashed revocable sessions, audit logging and authenticated read routes. It has not been run in Google's Apps Script environment or deployed. Tenant provisioning, school-admin authentication and feature-assignment mutations remain incomplete. Do not use it with real school data.
 
 ## Local preview
 
