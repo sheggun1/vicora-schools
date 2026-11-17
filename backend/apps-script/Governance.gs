@@ -151,10 +151,10 @@ function updateSchoolProfile_(principal,input) {
  const schoolId=requireText_(input.schoolId,'school ID',100);
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try {
-  const sheet=getRegistrySpreadsheet_().getSheetByName('Schools'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Schools'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
   const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId);
   if(idx<1)throw appError_('NOT_FOUND','School was not found.',404);
-  const current=values[idx],allowed={display_name:120,legal_name:180,contact_email:180,contact_phone:40,region:100,timezone:80};
+  const allowed={display_name:120,legal_name:180,contact_email:180,contact_phone:40,region:100,timezone:80};
   const changes={};
   Object.keys(allowed).forEach(k=>{if(input[k]!==undefined){const v=requireText_(input[k],k,allowed[k]);if(k==='contact_email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw appError_('VALIDATION_ERROR','A valid contact email is required.',422);changes[k]=v;}});
   if(!Object.keys(changes).length)throw appError_('VALIDATION_ERROR','No editable school profile fields were supplied.',422);
