@@ -1,37 +1,40 @@
-# VICORA School — Apps Script registry scaffold
+# VICORA School — Apps Script registry and authentication scaffold
 
-This is a new, independent Apps Script source tree. It has no dependency on GTMC Portal.
+Independent Apps Script source. No GTMC project or resource is used.
 
-## Current state
+## Implemented in source
 
-- Platform registry schema definition.
-- Non-destructive, manually invoked schema setup.
-- Feature entitlement policy and tenant-boundary guard.
-- Basic input validators.
-- API health response; mutating requests fail closed because authentication is not configured.
+- Platform registry schema and non-destructive setup.
+- PBKDF2-HMAC-SHA256 password derivation (120,000 iterations).
+- Initial Super Admin bootstrap through temporary Script Properties.
+- Failed-login rate limit: eight failures per email in a rolling 15-minute window.
+- Opaque random session tokens; only SHA-256 token hashes are stored.
+- Eight-hour sessions and server-side revocation.
+- Append-only platform audit writer.
+- Authenticated API actions: auth.login, auth.me, auth.logout and platform.schools.
+- Feature policy and tenant-boundary helper.
 
-This is not deployed or production-ready. Do not enter real school data.
+## Still a scaffold
 
-## Setup when authorized
+No Apps Script project or spreadsheet has been created, no deployment exists, and no runtime test has been performed in Google's environment. The API must not be used with real school data until Google Apps Script testing, security review, quota testing and backup/restore checks are complete.
 
-1. Create a NEW Google Apps Script project owned by VICORA. Do not copy or link a GTMC project.
-2. Create a NEW, empty Google spreadsheet for the VICORA platform registry.
-3. In this Apps Script project's Project Settings → Script Properties, set VICORA_REGISTRY_SPREADSHEET_ID to that new spreadsheet ID.
-4. Copy the .gs source files into the Apps Script project and retain the appsscript.json manifest.
-5. Run setupRegistrySchema manually and inspect the created tabs.
+## Setup — only after owner approval
 
-The setup function adds missing tabs and headers. It does not clear existing rows. Use only a new empty VICORA-owned spreadsheet for first setup.
+1. Create a new Apps Script project and a new empty VICORA registry spreadsheet. Do not use any GTMC resource.
+2. Copy all source files and the manifest into that project.
+3. Set Script Property VICORA_REGISTRY_SPREADSHEET_ID to the ID of the new VICORA spreadsheet.
+4. Run setupRegistrySchema once. It creates missing tabs and headers without clearing rows.
+5. Set temporary Script Properties VICORA_BOOTSTRAP_EMAIL and VICORA_BOOTSTRAP_PASSWORD. Use a unique password of at least 14 characters. Run bootstrapSuperAdmin once. The function stores a PBKDF2-HMAC-SHA256 verifier and removes both temporary bootstrap properties. Do not paste credentials into chat, source code or GitHub.
+6. Confirm the resulting PlatformAudit event and remove any temporary setup notes.
 
-## Security status
+## API request examples
 
-Authentication/session validation, Super Admin bootstrap, activation-key issuance, audit-writing service, provisioning, tenant data stores and API mutations are not implemented. The authentication guard always rejects requests. Do not deploy this as an operational API.
+POST JSON action auth.login with email and password returns a session token once. Keep it private. Subsequent POST requests use action auth.me, auth.logout or platform.schools and include sessionToken. Never place session tokens in URLs or browser local storage. A production client should keep the token in memory and re-authenticate after expiry.
 
-The next gate is a reviewed authentication design with password-specific slow hashing, rate limiting, revocable server-side sessions, CSRF protections appropriate to the client, and a secure first-Super-Admin bootstrap. No default password or secret is included in source.
+## Security and operational cautions
 
-## Tenant boundary
+Apps Script ContentService cannot set arbitrary HTTP status codes; the intended status is included as httpStatus in the JSON envelope. The Apps Script web app endpoint is not configured here. Protect the deployment and restrict access as tightly as the chosen client model allows.
 
-The registry stores school metadata and opaque references only. Operational school data and file storage must be provisioned separately per school. A browser-supplied tenant ID cannot establish authorization.
+The login throttle is per email, not per source IP; Apps Script does not expose a trustworthy client IP in this web-app handler. Add edge-level abuse controls before public exposure. Session storage and audit writes require concurrency tests. A production security review must validate PBKDF2 performance and all Google platform assumptions.
 
-## Exclusions
-
-No attendance schema, feature, endpoint or permission is included. No GTMC spreadsheet, Drive folder, Apps Script project, secret, endpoint or deployment is used.
+No school provisioning, school admin auth, activation-key redemption, feature assignment mutation, billing, or tenant operational database is implemented yet. No attendance module, schema, route or permission exists.
