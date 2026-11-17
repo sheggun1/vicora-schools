@@ -39,8 +39,9 @@ function listSchools_() {
   const values=sheet.getDataRange().getValues();
   if(values.length<2) return [];
   const headers=values[0].map(String);
+  const publicFields=['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone'];
   return values.slice(1).filter(r=>r[0]).map(function(row){
-    const item={}; headers.forEach(function(h,i){item[h]=row[i];}); return item;
+    const item={}; publicFields.forEach(function(h){const i=headers.indexOf(h); if(i>=0)item[h]=row[i];}); return item;
   });
 }
 function jsonResponse_(status,body) {
