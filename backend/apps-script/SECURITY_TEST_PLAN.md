@@ -1,41 +1,44 @@
 # VICORA School — security verification checklist
 
-This is a test plan, not evidence that the tests have already passed.
+This is a test plan, not evidence that tests have passed.
 
-## Registry setup
-- [ ] Setup fails when VICORA_REGISTRY_SPREADSHEET_ID is absent.
-- [ ] Setup creates all 13 expected tabs on a new empty registry.
-- [ ] Running setup twice does not clear or duplicate existing rows.
-- [ ] Existing header rows are extended without deleting data.
+## Registry
+- [ ] Setup fails without VICORA_REGISTRY_SPREADSHEET_ID.
+- [ ] Setup creates all 14 tables on a new empty VICORA registry.
+- [ ] Re-running setup preserves rows and appends only missing headers.
+- [ ] No GTMC IDs, spreadsheet references, credentials, APIs or deployment settings are present.
 
-## Authentication
-- [ ] Bootstrap succeeds once and refuses a second bootstrap.
-- [ ] Temporary bootstrap password and email properties are removed after success.
-- [ ] Stored password verifier is salted PBKDF2-HMAC-SHA256, not plaintext.
-- [ ] Wrong email and wrong password return the same public error.
-- [ ] Eight failed attempts in the rolling 15-minute window trigger throttling.
-- [ ] Successful login returns a session token once; only its hash is stored.
-- [ ] Expired and revoked sessions are rejected.
-- [ ] Logout revokes the session server-side.
-- [ ] Session token is never accepted from URL parameters.
+## Public applications
+- [ ] Missing/oversized fields, invalid email/phone and unsupported school type are rejected.
+- [ ] Applicant cannot set review status, school ID, plan, role or approval fields.
+- [ ] Per-email limit is enforced over the rolling 60-minute window.
+- [ ] Same valid idempotency key returns the original application without creating a duplicate.
+- [ ] Different request reference creates a distinct application.
+- [ ] Application data is stored only in VICORA registry.
 
-## Authorization and data exposure
-- [ ] Unauthenticated requests cannot access platform.schools.
-- [ ] Non-Super-Admin principals cannot access platform routes.
-- [ ] School list excludes operational_database_ref and storage_root_ref.
-- [ ] Feature access is denied unless the capability is AVAILABLE and enabled.
-- [ ] An explicit school-level deny overrides a plan entitlement.
-- [ ] An expired trial or assignment is denied.
-- [ ] Browser-supplied tenant IDs never establish tenant authorization.
+## Super Admin review
+- [ ] Unauthenticated and non-Super-Admin requests cannot list or review applications.
+- [ ] Unknown application returns NOT_FOUND.
+- [ ] Only PENDING applications can be reviewed; repeated decisions return CONFLICT.
+- [ ] Rejection requires an audit reason and creates no school, subscription or key.
+- [ ] Approval requires an existing ACTIVE plan.
+- [ ] Approval creates a unique school ID and ACTIVATION_PENDING school.
+- [ ] Approval creates a PENDING_ACTIVATION subscription for the selected plan.
+- [ ] Activation key has sufficient entropy, is stored only as a hash, expires in 72 hours and is returned only once to the authenticated reviewer.
+- [ ] Audit metadata contains no activation secret or hash.
+- [ ] Simulated failure between sheet writes is detected and safely recoverable; no duplicate school or key on retry.
 
-## Audit
-- [ ] Bootstrap, login success/failure and logout are recorded.
-- [ ] Audit metadata rejects password, token, secret, credential and hash fields.
-- [ ] Audit rows are append-only at the application layer.
+## Authentication, authorization and audit
+- [ ] Bootstrap succeeds once and removes temporary credential properties.
+- [ ] Password verifier is salted PBKDF2-HMAC-SHA256, not plaintext.
+- [ ] Failed-login throttle, session expiry and revocation work.
+- [ ] Platform routes require Super Admin role.
+- [ ] Audit events are appended and do not contain credentials or secrets.
 
 ## Before public deployment
-- [ ] Validate PBKDF2 runtime and execution quotas in Apps Script.
-- [ ] Validate concurrency and lock behaviour under parallel login attempts.
-- [ ] Review Google deployment access model and token handling.
-- [ ] Add source-IP abuse controls at an edge layer.
-- [ ] Complete independent security review, tenant isolation tests and backup/restore tests.
+- [ ] Run all tests in actual Apps Script runtime.
+- [ ] Test lock contention, partial write recovery and idempotency under concurrency.
+- [ ] Validate PBKDF2 runtime and execution quotas.
+- [ ] Add edge-level abuse controls; Apps Script handler has no trustworthy client IP.
+- [ ] Review deployment access model, secret delivery, tenant isolation and backup/restore.
+- [ ] Perform independent security review and load testing.
