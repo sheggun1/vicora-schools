@@ -1,41 +1,49 @@
-const VICORA_API_VERSION = '0.1.0';
+const VICORA_API_VERSION = '0.2.0';
 
 function doGet(e) {
-  const action = String((e && e.parameter && e.parameter.action) || 'health');
-  if (action !== 'health') return jsonResponse_(501, {ok:false,error:'NOT_IMPLEMENTED'});
-  return jsonResponse_(200, {
-    ok:true, service:'VICORA School Platform Registry API',
-    version:VICORA_API_VERSION, status:'scaffold',
-    authentication:'not_configured', timestamp:new Date().toISOString()
-  });
+  const action=String((e && e.parameter && e.parameter.action) || 'health');
+  if(action!=='health') return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
+  return jsonResponse_(200,{ok:true,service:'VICORA School Platform Registry API',version:VICORA_API_VERSION,status:'scaffold',timestamp:new Date().toISOString()});
 }
 
 function doPost(e) {
+  let body;
+  try { body=JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
+  catch (_) { return jsonResponse_(400,{ok:false,error:'INVALID_JSON'}); }
   try {
-    JSON.parse((e && e.postData && e.postData.contents) || '{}');
-  } catch (_) {
-    return jsonResponse_(400, {ok:false,error:'INVALID_JSON'});
-  }
-  try {
-    requirePrincipal_();
-    return jsonResponse_(501, {ok:false,error:'NOT_IMPLEMENTED'});
-  } catch (err) {
-    return jsonResponse_(err.status || 503, {
-      ok:false,error:err.code || 'SERVICE_UNAVAILABLE',
-      message:err.message || 'Authentication is not configured.'
-    });
+    const action=String(body.action || '');
+    if(action==='auth.login') {
+      const result=authenticateSuperAdmin_(body.email,body.password);
+      return jsonResponse_(200,{ok:true,data:result});
+    }
+    const principal=requireSession_(body.sessionToken);
+    if(action==='auth.me') return jsonResponse_(200,{ok:true,data:{role:principal.role,userId:principal.userId}});
+    if(action==='auth.logout') return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
+    if(action==='platform.schools') {
+      requirePlatformRole_(principal);
+      return jsonResponse_(200,{ok:true,data:listSchools_()});
+    }
+    return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
+  } catch(err) {
+    return jsonResponse_(err.status || 500,{ok:false,error:err.code || 'INTERNAL_ERROR',message:err.message || 'Request failed.'});
   }
 }
 
-function jsonResponse_(status, body) {
-  // Apps Script ContentService cannot set arbitrary HTTP status codes.
+function requirePlatformRole_(principal) {
+  if(!principal || principal.role!=='SUPER_ADMIN') {
+    const e=new Error('Platform Super Admin permission is required.'); e.code='FORBIDDEN'; e.status=403; throw e;
+  }
+}
+function listSchools_() {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('Schools');
+  const values=sheet.getDataRange().getValues();
+  if(values.length<2) return [];
+  const headers=values[0].map(String);
+  return values.slice(1).filter(r=>r[0]).map(function(row){
+    const item={}; headers.forEach(function(h,i){item[h]=row[i];}); return item;
+  });
+}
+function jsonResponse_(status,body) {
   return ContentService.createTextOutput(JSON.stringify({httpStatus:status,...body}))
     .setMimeType(ContentService.MimeType.JSON);
-}
-
-function requirePrincipal_() {
-  const err = new Error('Secure server-side authentication/session validation is not configured. Mutations are disabled.');
-  err.code = 'AUTH_NOT_CONFIGURED';
-  err.status = 503;
-  throw err;
 }
