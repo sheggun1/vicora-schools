@@ -130,3 +130,65 @@ function readSchool_(ss,schoolId) {
  return row?rowObject_(h,row):null;
 }
 function rowObject_(headers,row) {const o={};headers.forEach((k,i)=>o[k]=row[i]);return o;}
+
+
+function getSchoolManagementDetail_(schoolId) {
+ const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const values=ss.getSheetByName('Subscriptions').getDataRange().getValues(),h=values[0].map(String);
+ const row=values.slice(1).filter(r=>String(r[h.indexOf('school_id')])===schoolId).sort((a,b)=>new Date(b[h.indexOf('created_at')]).getTime()-new Date(a[h.indexOf('created_at')]).getTime())[0];
+ const sub=row?rowObject_(h,row):null;
+ const plans=listPlans_(),plan=sub?plans.find(p=>String(p.plan_id)===String(sub.plan_id)):null;
+ return {school:school,subscription:sub,plan:plan?{planId:plan.plan_id,name:plan.name,status:plan.status}:null,
+   featureAccess:listSchoolFeatureAccess_(schoolId)};
+}
+function updateSchoolProfile_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const sheet=getRegistrySpreadsheet_().getSheetByName('Schools'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId);
+  if(idx<1)throw appError_('NOT_FOUND','School was not found.',404);
+  const current=values[idx],allowed={display_name:120,legal_name:180,contact_email:180,contact_phone:40,region:100,timezone:80};
+  const changes={};
+  Object.keys(allowed).forEach(k=>{if(input[k]!==undefined){const v=requireText_(input[k],k,allowed[k]);if(k==='contact_email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw appError_('VALIDATION_ERROR','A valid contact email is required.',422);changes[k]=v;}});
+  if(!Object.keys(changes).length)throw appError_('VALIDATION_ERROR','No editable school profile fields were supplied.',422);
+  Object.keys(changes).forEach(k=>sheet.getRange(idx+1,h.indexOf(k)+1).setValue(changes[k]));
+  const now=new Date().toISOString();sheet.getRange(idx+1,h.indexOf('updated_at')+1).setValue(now);
+  appendAudit_('SCHOOL_PROFILE_UPDATED','SCHOOL',schoolId,'SUCCESS',{fields:Object.keys(changes)},principal);
+  return readSchool_(ss,schoolId);
+ } finally {lock.releaseLock();}
+}
+function setSchoolSubscriptionStatus_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100),status=requireText_(input.status,'subscription status',30).toUpperCase();
+ const reason=requireText_(input.reason,'subscription change reason',500);
+ const allowed=['TRIAL','ACTIVE','PAYMENT_DUE','EXPIRED','SUSPENDED','CANCELLED'];
+ if(allowed.indexOf(status)<0)throw appError_('VALIDATION_ERROR','Unsupported subscription status.',422);
+ const trialDate=input.trialEndsAt?new Date(input.trialEndsAt):null;
+ if(trialDate&&isNaN(trialDate.getTime()))throw appError_('VALIDATION_ERROR','Trial end date is invalid.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try {
+  const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+  if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+  const sheet=ss.getSheetByName('Subscriptions'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId&&['PENDING_ACTIVATION','TRIAL','ACTIVE','PAYMENT_DUE','EXPIRED','SUSPENDED'].indexOf(String(r[h.indexOf('status')]))>=0);
+  if(idx<1)throw appError_('NOT_FOUND','An updatable subscription was not found.',404);
+  const row=idx+1,now=new Date().toISOString();
+  sheet.getRange(row,h.indexOf('status')+1).setValue(status);
+  sheet.getRange(row,h.indexOf('updated_at')+1).setValue(now);
+  if(status==='TRIAL'){
+   if(!trialDate)throw appError_('VALIDATION_ERROR','A trial end date is required for TRIAL status.',422);
+   sheet.getRange(row,h.indexOf('trial_ends_at')+1).setValue(trialDate.toISOString());
+   if(!values[idx][h.indexOf('starts_at')])sheet.getRange(row,h.indexOf('starts_at')+1).setValue(now);
+  }
+  const schoolSheet=ss.getSheetByName('Schools'),sv=schoolSheet.getDataRange().getValues(),sh=sv[0].map(String);
+  const sidx=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
+  const schoolState={TRIAL:'ACTIVE',ACTIVE:'ACTIVE',PAYMENT_DUE:'PAYMENT_DUE',EXPIRED:'EXPIRED',SUSPENDED:'SUSPENDED',CANCELLED:'CANCELLED'}[status];
+  schoolSheet.getRange(sidx+1,sh.indexOf('status')+1).setValue(schoolState);
+  schoolSheet.getRange(sidx+1,sh.indexOf('updated_at')+1).setValue(now);
+  appendAudit_('SCHOOL_SUBSCRIPTION_STATUS_CHANGED','SCHOOL',schoolId,'SUCCESS',{status:status,reason:reason,trialEndsAt:trialDate?trialDate.toISOString():''},principal);
+  return {schoolId:schoolId,subscriptionStatus:status,schoolStatus:schoolState,updatedAt:now};
+ } finally {lock.releaseLock();}
+}
