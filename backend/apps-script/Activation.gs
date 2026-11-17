@@ -21,40 +21,73 @@ function redeemActivationKey_(input) {
     if(keyRow<2) throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
     const record=kv[keyRow-1], schoolId=String(record[kh.indexOf('school_id')]);
     const expires=new Date(record[kh.indexOf('expires_at')]).getTime();
-    if(record[kh.indexOf('used_at')]||record[kh.indexOf('revoked_at')]||!expires||expires<=Date.now())
+    if(record[kh.indexOf('revoked_at')]||!expires||expires<=Date.now())
       throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
 
     const schoolSheet=ss.getSheetByName('Schools'), sv=schoolSheet.getDataRange().getValues(), sh=sv[0].map(String);
     const schoolIndex=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
-    if(schoolIndex<1||String(sv[schoolIndex][sh.indexOf('status')])!=='ACTIVATION_PENDING')
-      throw appError_('CONFLICT','This school is not awaiting activation.',409);
+    if(schoolIndex<1) throw appError_('NOT_FOUND','The school linked to this key was not found.',404);
     const school=sv[schoolIndex];
     if(String(school[sh.indexOf('contact_email')]).toLowerCase()!==email)
       throw appError_('FORBIDDEN','Use the contact email registered for this school.',403);
 
     const admins=ss.getSheetByName('SchoolAdministrators'), av=admins.getDataRange().getValues(), ah=av[0].map(String);
-    if(av.slice(1).some(r=>String(r[ah.indexOf('email')]).toLowerCase()===email))
-      throw appError_('CONFLICT','An administrator account already exists for this email.',409);
+    const emailIndex=ah.indexOf('email'), schoolAdminIndex=ah.indexOf('school_id');
+    const existingIndex=av.findIndex((r,i)=>i>0&&String(r[emailIndex]).toLowerCase()===email);
     const subs=ss.getSheetByName('Subscriptions'), subValues=subs.getDataRange().getValues(), subHeaders=subValues[0].map(String);
-    const pendingSubIndex=subValues.findIndex((r,i)=>i>0&&String(r[subHeaders.indexOf('school_id')])===schoolId&&String(r[subHeaders.indexOf('status')])==='PENDING_ACTIVATION');
-    if(pendingSubIndex<1) throw appError_('CONFLICT','Pending school subscription was not found.',409);
-    const salt=randomToken_(), verifier=pbkdf2_(password,salt,AUTH_ITERATIONS);
-    const userId='usr_'+Utilities.getUuid().replace(/-/g,'');
+    const subIndex=subValues.findIndex((r,i)=>i>0&&String(r[subHeaders.indexOf('school_id')])===schoolId&&
+      ['PENDING_ACTIVATION','ACTIVE'].indexOf(String(r[subHeaders.indexOf('status')]))>=0);
+    if(subIndex<1) throw appError_('CONFLICT','A pending or active school subscription was not found.',409);
+    const subRow=subIndex+1, subStatus=String(subValues[subIndex][subHeaders.indexOf('status')]);
     const now=new Date().toISOString();
-    const admin={administrator_id:'adm_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,user_id:userId,
-      role:'SCHOOL_ADMIN',status:'ACTIVE',created_at:now,name:name,email:email,password_salt:salt,
-      password_hash:verifier,password_iterations:AUTH_ITERATIONS,updated_at:now,last_login_at:''};
-    admins.appendRow(ah.map(h=>admin[h]===undefined?'':admin[h]));
+    let userId='';
 
+    // A retry after a timed-out response, or after a partial Sheets write, may
+    // complete only the same school's existing administrator account.
+    if(existingIndex>0) {
+      const existing=av[existingIndex];
+      if(String(existing[schoolAdminIndex])!==schoolId)
+        throw appError_('CONFLICT','An administrator account already exists for this email.',409);
+      const active=String(existing[ah.indexOf('status')])==='ACTIVE';
+      const verifier=pbkdf2_(password,String(existing[ah.indexOf('password_salt')]),Number(existing[ah.indexOf('password_iterations')])||AUTH_ITERATIONS);
+      if(!active||!constantTimeEqual_(verifier,String(existing[ah.indexOf('password_hash')])))
+        throw appError_('CONFLICT','An activation attempt already created this administrator. Use the same password to safely finish activation.',409);
+      userId=String(existing[ah.indexOf('user_id')]);
+    } else {
+      if(String(school[sh.indexOf('status')])!=='ACTIVATION_PENDING'||record[kh.indexOf('used_at')])
+        throw appError_('CONFLICT','This school is not awaiting activation.',409);
+      const salt=randomToken_(), verifier=pbkdf2_(password,salt,AUTH_ITERATIONS);
+      userId='usr_'+Utilities.getUuid().replace(/-/g,'');
+      const admin={administrator_id:'adm_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,user_id:userId,
+        role:'SCHOOL_ADMIN',status:'ACTIVE',created_at:now,name:name,email:email,password_salt:salt,
+        password_hash:verifier,password_iterations:AUTH_ITERATIONS,updated_at:now,last_login_at:''};
+      admins.appendRow(ah.map(h=>admin[h]===undefined?'':admin[h]));
+    }
+
+    // If the key was already consumed, return success only when all activation
+    // records agree. This makes a lost HTTP response safe to retry.
+    if(record[kh.indexOf('used_at')]) {
+      if(String(school[sh.indexOf('status')])!=='ACTIVE'||subStatus!=='ACTIVE')
+        throw appError_('CONFLICT','Activation is partially complete and requires administrator reconciliation.',409);
+      return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE',alreadyActivated:true};
+    }
+
+    if(String(school[sh.indexOf('status')])!=='ACTIVATION_PENDING'&&String(school[sh.indexOf('status')])!=='ACTIVE')
+      throw appError_('CONFLICT','This school is not eligible for activation.',409);
+    // Complete the remaining writes idempotently. Sheets has no multi-tab
+    // transaction, so the same key + same admin password is required to retry.
+    if(subStatus==='PENDING_ACTIVATION') {
+      subs.getRange(subRow,subHeaders.indexOf('status')+1).setValue('ACTIVE');
+      if(!subValues[subIndex][subHeaders.indexOf('starts_at')])subs.getRange(subRow,subHeaders.indexOf('starts_at')+1).setValue(now);
+      subs.getRange(subRow,subHeaders.indexOf('updated_at')+1).setValue(now);
+    }
+    if(String(school[sh.indexOf('status')])!=='ACTIVE') {
+      schoolSheet.getRange(schoolIndex+1,sh.indexOf('status')+1).setValue('ACTIVE');
+      schoolSheet.getRange(schoolIndex+1,sh.indexOf('updated_at')+1).setValue(now);
+    }
     keySheet.getRange(keyRow,kh.indexOf('used_at')+1).setValue(now);
-    schoolSheet.getRange(schoolIndex+1,sh.indexOf('status')+1).setValue('ACTIVE');
-    schoolSheet.getRange(schoolIndex+1,sh.indexOf('updated_at')+1).setValue(now);
-    const subRow=pendingSubIndex+1;
-    subs.getRange(subRow,subHeaders.indexOf('status')+1).setValue('ACTIVE');
-    subs.getRange(subRow,subHeaders.indexOf('starts_at')+1).setValue(now);
-    subs.getRange(subRow,subHeaders.indexOf('updated_at')+1).setValue(now);
     appendAudit_('SCHOOL_ACTIVATED','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
-    return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE'};
+    return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE',alreadyActivated:false};
   } finally {lock.releaseLock();}
 }
 
