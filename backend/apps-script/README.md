@@ -43,7 +43,7 @@ Public: `applications.submit`, `activation.redeem`.
 
 Authentication: `auth.login`, `auth.me`, `auth.logout`.
 
-School administrator: `school.context`, `school.features.list`, `school.overview`, `school.records.list`, `school.records.get`, `school.records.create`, `school.records.update`, `school.records.archive`, `school.scores.approve`, `school.backups.create`, `school.backups.list`.
+School administrator: `school.context`, `school.features.list`, `school.overview`, `school.reports.summary`, `school.records.list`, `school.records.get`, `school.records.create`, `school.records.update`, `school.records.archive`, `school.scores.approve`, `school.backups.create`, `school.backups.list`.
 
 Platform Super Admin:
 - `platform.schools`, `platform.applications.list`, `platform.applications.review`
