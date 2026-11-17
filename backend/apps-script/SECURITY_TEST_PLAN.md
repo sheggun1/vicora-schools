@@ -25,7 +25,7 @@ This is a test plan, not evidence that tests have passed.
 - [ ] Revoked, expired and wrong-role sessions are rejected.
 - [ ] Login throttling and session revocation work under concurrency.
 
-## Feature and plan governance
+## Feature, plan and school governance
 - [ ] Only Super Admin can list/save catalogue, plans, entitlements and school assignments.
 - [ ] Planned/deprecated or platform-disabled features cannot be granted to plans or schools.
 - [ ] Enabling a catalogue capability requires verification evidence reference.
@@ -34,7 +34,10 @@ This is a test plan, not evidence that tests have passed.
 - [ ] Super Admin grant/override requires a reason and is audited.
 - [ ] Assignment start/end dates are validated and enforced.
 - [ ] Suspended/inactive schools cannot obtain effective feature access.
+- [ ] TRIAL expires at trialEndsAt; PAYMENT_DUE access ends at graceEndsAt.
 - [ ] School admin cannot read another school's feature state by changing request data.
+- [ ] School profile update cannot change school IDs or operational storage references.
+- [ ] Subscription state changes require a reason and valid trial/grace date when applicable.
 - [ ] Audit entries identify authenticated actor and target school without storing secrets.
 
 ## Before public deployment
