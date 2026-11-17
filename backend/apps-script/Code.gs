@@ -872,7 +872,7 @@ function tenantSafeValue_(value,max){
  if(value===null||value===undefined)return '';
  if(typeof value==='object')throw appError_('VALIDATION_ERROR','Record fields must be simple values.',422);
  const v=String(value);if(v.length>(max||2000))throw appError_('VALIDATION_ERROR','A record field is too long.',422);
- return /^[=+@]/.test(v)?("'"+v):v;
+ return /^\s*[=+\-@]/.test(v)?("'"+v):v;
 }
 function tenantRecord_(table,input,existing){
  const allowed=TENANT_FIELDS[table],out={};
@@ -880,6 +880,32 @@ function tenantRecord_(table,input,existing){
  Object.keys(input).forEach(k=>{if(allowed.indexOf(k)<0)throw appError_('VALIDATION_ERROR','Field is not allowed: '+k,422);});
  allowed.forEach(k=>{if(Object.prototype.hasOwnProperty.call(input,k))out[k]=tenantSafeValue_(input[k],k==='notes'||k==='description'||k==='message'||k==='content'?10000:2000);else if(existing)out[k]=existing[k]===undefined?'':existing[k];});
  return out;
+}
+function validateTenantRecord_(table,record,db,ignoreId){
+ const numeric=['maximum_score','weight','score','amount','sequence'];
+ numeric.forEach(k=>{if(record[k]!==undefined&&record[k]!==''&&(!Number.isFinite(Number(record[k]))||Number(record[k])<0))throw appError_('VALIDATION_ERROR',k+' must be a non-negative number.',422);});
+ const dates=['date_of_birth','admission_date','date_employed','start_date','end_date','due_date','payment_date','publish_at','expires_at'];
+ dates.forEach(k=>{if(record[k]!==undefined&&record[k]!==''&&!Number.isFinite(new Date(record[k]).getTime()))throw appError_('VALIDATION_ERROR',k+' must be a valid date.',422);});
+ ['email','parent_email'].forEach(k=>{if(record[k]&&record[k].indexOf('@')<1)throw appError_('VALIDATION_ERROR',k+' must be a valid email address.',422);});
+ if(record.start_date&&record.end_date&&new Date(record.start_date).getTime()>new Date(record.end_date).getTime())throw appError_('VALIDATION_ERROR','Start date must not be after end date.',422);
+ if(table==='Students'&&(!record.first_name||!record.last_name))throw appError_('VALIDATION_ERROR','Student first and last names are required.',422);
+ if(table==='Staff'&&(!record.first_name||!record.last_name))throw appError_('VALIDATION_ERROR','Staff first and last names are required.',422);
+ if(table==='Assessments'&&(!(Number(record.maximum_score)>0)||!record.subject_id||!record.class_id))throw appError_('VALIDATION_ERROR','Assessment requires a positive maximum score, class and subject.',422);
+ if(table==='Scores'){
+  if(!record.assessment_id||!record.student_id||record.score==='')throw appError_('VALIDATION_ERROR','Score requires an assessment, student and score.',422);
+  const sh=db.getSheetByName('Assessments'),sv=sh.getDataRange().getValues(),hh=sv[0].map(String);
+  const assessment=sv.slice(1).find(r=>String(r[hh.indexOf('record_id')])===String(record.assessment_id)&&!r[hh.indexOf('deleted_at')]);
+  if(!assessment)throw appError_('VALIDATION_ERROR','The selected assessment does not exist.',422);
+  if(Number(record.score)>Number(assessment[hh.indexOf('maximum_score')]))throw appError_('VALIDATION_ERROR','Score cannot exceed the assessment maximum.',422);
+ }
+ if(table==='Payments'&&(!(Number(record.amount)>0)||!record.student_id))throw appError_('VALIDATION_ERROR','Payment requires a student and a positive amount.',422);
+ if(table==='Fees'&&!(Number(record.amount)>0))throw appError_('VALIDATION_ERROR','Fee amount must be greater than zero.',422);
+ const uniqueField=table==='Students'?'admission_number':table==='Staff'?'staff_number':'';
+ if(uniqueField&&record[uniqueField]){
+  const sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String);
+  const duplicate=v.slice(1).some(r=>String(r[h.indexOf(uniqueField)]).toLowerCase()===String(record[uniqueField]).toLowerCase()&&String(r[h.indexOf('record_id')])!==String(ignoreId||'')&&!r[h.indexOf('deleted_at')]);
+  if(duplicate)throw appError_('CONFLICT',uniqueField+' already exists.',409);
+ }
 }
 function listTenantRecords_(principal,table,query){
  table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
@@ -897,7 +923,7 @@ function getTenantRecord_(principal,table,id){
 function createTenantRecord_(principal,table,input){
  table=tenantTableName_(table);requireSchoolFeature_(principal,TENANT_FEATURE_BY_TABLE[table]);
  const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),h=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
- const data=tenantRecord_(table,input),now=new Date().toISOString(),id=table.toLowerCase()+'_'+Utilities.getUuid().replace(/-/g,'');
+ const data=tenantRecord_(table,input);validateTenantRecord_(table,data,db);const now=new Date().toISOString(),id=table.toLowerCase()+'_'+Utilities.getUuid().replace(/-/g,'');
  const record=Object.assign({record_id:id,created_at:now,updated_at:now,deleted_at:''},data);
  if(table==='Scores'){record.entered_by=principal.userId;record.approval_status='PENDING';record.approved_by='';}
  if(table==='Payments'){record.recorded_by=principal.userId;record.receipt_number=record.receipt_number||('VIC-'+Utilities.getUuid().slice(0,8).toUpperCase());}
@@ -910,7 +936,7 @@ function updateTenantRecord_(principal,table,id,input){
  const db=getTenantSpreadsheet_(principal),sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String),ix=h.indexOf('record_id');
  const pos=v.findIndex((r,i)=>i>0&&String(r[ix])===String(id)&&!r[h.indexOf('deleted_at')]);
  if(pos<1)throw appError_('NOT_FOUND','Record not found.',404);
- const current=rowObject_(h,v[pos]),data=tenantRecord_(table,input,current);data.updated_at=new Date().toISOString();
+ const current=rowObject_(h,v[pos]),data=tenantRecord_(table,input,current);validateTenantRecord_(table,Object.assign({},current,data),db,id);data.updated_at=new Date().toISOString();
  if(table==='Scores'&&current.approval_status==='APPROVED')throw appError_('CONFLICT','Approved scores cannot be edited.',409);
  const updated=Object.assign({},current,data);
  sh.getRange(pos+1,1,1,h.length).setValues([h.map(k=>updated[k]===undefined?'':updated[k])]);
