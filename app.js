@@ -276,7 +276,7 @@ document.addEventListener("click",e=>{if(innerWidth<=760&&$("sidebar")?.classLis
 $("schoolSearch")?.addEventListener("input",renderSchools);
 $("schoolStatus")?.addEventListener("change",renderSchools);
 $("featureSchool")?.addEventListener("change",e=>{selectedSchoolId=e.target.value;loadSchoolFeatures();});
-$("newSchoolButton")?.addEventListener("click",()=>alert("School registration applications are submitted through the public VICORA registration flow. This Super Admin screen does not create a school directly."));
+$("newSchoolButton")?.addEventListener("click",()=>loadPlatform());
 $("year") && ($("year").textContent=new Date().getFullYear());
 
 async function start() {
