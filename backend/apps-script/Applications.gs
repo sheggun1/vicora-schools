@@ -23,14 +23,6 @@ function submitSchoolApplication_(input) {
   try {
     const ss=getRegistrySpreadsheet_();
     const attempts=ss.getSheetByName('ApplicationAttempts');
-    const cutoff=Date.now()-APPLICATION_WINDOW_MINUTES*60*1000;
-    const rows=attempts.getDataRange().getValues();
-    let count=0;
-    for(let i=1;i<rows.length;i++) {
-      if(String(rows[i][0])===email && new Date(rows[i][1]).getTime()>cutoff) count++;
-    }
-    if(count>=APPLICATION_MAX_PER_EMAIL) throw appError_('RATE_LIMITED','Too many applications from this email. Try again later.',429);
-
     const idempotencyKey=String(input.idempotencyKey || '').trim();
     if(idempotencyKey && !/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))
       throw appError_('VALIDATION_ERROR','Invalid application request reference.',422);
@@ -40,8 +32,15 @@ function submitSchoolApplication_(input) {
     if(idempotencyKey) {
       const idx=headers.indexOf('idempotency_key');
       if(idx>=0) for(let i=1;i<all.length;i++) if(String(all[i][idx])===idempotencyKey)
-        return {applicationId:all[i][headers.indexOf('application_id')],reviewStatus:'PENDING'};
+        return {applicationId:all[i][headers.indexOf('application_id')],reviewStatus:String(all[i][headers.indexOf('review_status')])};
     }
+    const cutoff=Date.now()-APPLICATION_WINDOW_MINUTES*60*1000;
+    const rows=attempts.getDataRange().getValues();
+    let count=0;
+    for(let i=1;i<rows.length;i++) {
+      if(String(rows[i][0])===email && new Date(rows[i][1]).getTime()>cutoff) count++;
+    }
+    if(count>=APPLICATION_MAX_PER_EMAIL) throw appError_('RATE_LIMITED','Too many applications from this email. Try again later.',429);
     const appId='app_'+Utilities.getUuid().replace(/-/g,'');
     const now=new Date().toISOString();
     const record={
