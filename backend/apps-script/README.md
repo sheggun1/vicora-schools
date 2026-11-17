@@ -39,7 +39,7 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
+The code is preconfigured to use the new VICORA-owned registry spreadsheet. `VICORA_REGISTRY_SPREADSHEET_ID` is defined in `Registry.gs`; an optional Script Properties value with the same name overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
 
 ## Important security and lifecycle notes
 
