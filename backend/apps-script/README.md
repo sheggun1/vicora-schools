@@ -46,6 +46,7 @@ Platform Super Admin:
 - `platform.plans.list`, `platform.plans.save`, `platform.plans.feature.set`
 - `platform.school.features.list`, `platform.school.features.set`
 - `platform.school.get`, `platform.school.update`, `platform.school.subscription.set`
+- `platform.audit.list` (Super Admin only; returns the newest audit events, with a maximum requested limit of 250)
 
 Feature catalogue save requires a stable lowercase featureId, name, description, category, implementationStatus and platformEnabled. A feature can be platform-enabled only when AVAILABLE; enabling it requires a verificationEvidence reference. This is an administrative assertion, not automated proof that tests passed. Only platform-enabled AVAILABLE features can be added to plans or enabled for a school.
 
@@ -55,7 +56,7 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. `VICORA_REGISTRY_SPREADSHEET_ID` is defined in `Registry.gs`; an optional Script Properties value with the same name overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
+The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. Edit `VICORA_CONFIG.registrySpreadsheetId` at the top of `Code.gs` to change the default; an optional Script Properties value named `VICORA_REGISTRY_SPREADSHEET_ID` overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
 
 ## Important security and lifecycle notes
 
