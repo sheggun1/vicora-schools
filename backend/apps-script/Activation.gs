@@ -1,0 +1,101 @@
+/** One-time school activation and first school administrator access. */
+const SCHOOL_SESSION_HOURS=8;
+function redeemActivationKey_(input) {
+  input=input||{};
+  const key=requireText_(input.activationKey,'activation key',200).trim().toUpperCase();
+  const email=requireText_(input.email,'administrator email',180).toLowerCase();
+  const name=requireText_(input.administratorName,'administrator name',120);
+  const password=String(input.password||'');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid administrator email is required.',422);
+  if(password.length<14||password.length>256) throw appError_('VALIDATION_ERROR','Password must be 14–256 characters.',422);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try {
+    const ss=getRegistrySpreadsheet_();
+    const keySheet=ss.getSheetByName('ActivationKeys'), kv=keySheet.getDataRange().getValues(), kh=kv[0].map(String);
+    const hash=sha256_(key);
+    let keyRow=-1;
+    for(let i=1;i<kv.length;i++) if(constantTimeEqual_(String(kv[i][kh.indexOf('key_hash')]),hash)){keyRow=i+1;break;}
+    if(keyRow<2) throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
+    const record=kv[keyRow-1], schoolId=String(record[kh.indexOf('school_id')]);
+    const expires=new Date(record[kh.indexOf('expires_at')]).getTime();
+    if(record[kh.indexOf('used_at')]||record[kh.indexOf('revoked_at')]||!expires||expires<=Date.now())
+      throw appError_('INVALID_ACTIVATION','Activation key is invalid or unavailable.',400);
+
+    const schoolSheet=ss.getSheetByName('Schools'), sv=schoolSheet.getDataRange().getValues(), sh=sv[0].map(String);
+    const schoolIndex=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
+    if(schoolIndex<1||String(sv[schoolIndex][sh.indexOf('status')])!=='ACTIVATION_PENDING')
+      throw appError_('CONFLICT','This school is not awaiting activation.',409);
+    const school=sv[schoolIndex];
+    if(String(school[sh.indexOf('contact_email')]).toLowerCase()!==email)
+      throw appError_('FORBIDDEN','Use the contact email registered for this school.',403);
+
+    const admins=ss.getSheetByName('SchoolAdministrators'), av=admins.getDataRange().getValues(), ah=av[0].map(String);
+    if(av.slice(1).some(r=>String(r[ah.indexOf('email')]).toLowerCase()===email))
+      throw appError_('CONFLICT','An administrator account already exists for this email.',409);
+    const salt=randomToken_(), verifier=pbkdf2_(password,salt,AUTH_ITERATIONS);
+    const userId='usr_'+Utilities.getUuid().replace(/-/g,'');
+    const now=new Date().toISOString();
+    const admin={administrator_id:'adm_'+Utilities.getUuid().replace(/-/g,''),school_id:schoolId,user_id:userId,
+      role:'SCHOOL_ADMIN',status:'ACTIVE',created_at:now,name:name,email:email,password_salt:salt,
+      password_hash:verifier,password_iterations:AUTH_ITERATIONS,updated_at:now,last_login_at:''};
+    admins.appendRow(ah.map(h=>admin[h]===undefined?'':admin[h]));
+
+    keySheet.getRange(keyRow,kh.indexOf('used_at')+1).setValue(now);
+    schoolSheet.getRange(schoolIndex+1,sh.indexOf('status')+1).setValue('ACTIVE');
+    schoolSheet.getRange(schoolIndex+1,sh.indexOf('updated_at')+1).setValue(now);
+    setSchoolSubscriptionActive_(ss,schoolId,now);
+    appendAudit_('SCHOOL_ACTIVATED','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
+    return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE'};
+  } finally {lock.releaseLock();}
+}
+
+function setSchoolSubscriptionActive_(ss,schoolId,now) {
+  const sheet=ss.getSheetByName('Subscriptions'),values=sheet.getDataRange().getValues(),headers=values[0].map(String);
+  const index=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId&&String(r[headers.indexOf('status')])==='PENDING_ACTIVATION');
+  if(index<1) throw appError_('CONFLICT','Pending school subscription was not found.',409);
+  const row=index+1;
+  sheet.getRange(row,headers.indexOf('status')+1).setValue('ACTIVE');
+  sheet.getRange(row,headers.indexOf('starts_at')+1).setValue(now);
+  sheet.getRange(row,headers.indexOf('updated_at')+1).setValue(now);
+}
+
+function authenticateSchoolAdmin_(email,password) {
+  const normalized=String(email||'').trim().toLowerCase();
+  enforceLoginRateLimit_(normalized);
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('SchoolAdministrators');
+  const values=sheet.getDataRange().getValues(),headers=values[0].map(String);
+  const emailIndex=headers.indexOf('email');
+  let match=null,rowNumber=-1;
+  for(let i=1;i<values.length;i++) if(String(values[i][emailIndex]).toLowerCase()===normalized){match=values[i];rowNumber=i+1;break;}
+  const active=!!match&&String(match[headers.indexOf('status')])==='ACTIVE';
+  const salt=active?String(match[headers.indexOf('password_salt')]):'';
+  const iterations=active?Number(match[headers.indexOf('password_iterations')]):AUTH_ITERATIONS;
+  const supplied=pbkdf2_(String(password||''),salt||randomToken_(),iterations||AUTH_ITERATIONS);
+  const valid=active&&constantTimeEqual_(supplied,String(match[headers.indexOf('password_hash')]));
+  recordLoginAttempt_(normalized,valid);
+  if(!valid) {
+    appendAudit_('SCHOOL_ADMIN_LOGIN','SCHOOL_ADMIN','email','DENIED',{email:normalized});
+    throw authError_('INVALID_CREDENTIALS','Email or password is incorrect.',401);
+  }
+  const now=new Date(),expires=new Date(now.getTime()+SCHOOL_SESSION_HOURS*3600000);
+  const rawToken=randomToken_()+randomToken_();
+  const userId=String(match[headers.indexOf('user_id')]),schoolId=String(match[headers.indexOf('school_id')]);
+  createSession_(rawToken,userId,'SCHOOL_ADMIN',schoolId,now,expires);
+  sheet.getRange(rowNumber,headers.indexOf('last_login_at')+1).setValue(now.toISOString());
+  appendAudit_('SCHOOL_ADMIN_LOGIN','SCHOOL',schoolId,'SUCCESS',{administratorUserId:userId});
+  return {token:rawToken,expiresAt:expires.toISOString(),role:'SCHOOL_ADMIN',schoolId:schoolId};
+}
+
+function getSchoolContext_(principal) {
+  requireSchoolAdmin_(principal);
+  const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Schools'),values=sheet.getDataRange().getValues(),headers=values[0].map(String);
+  const row=values.find((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===principal.schoolId);
+  if(!row||String(row[headers.indexOf('status')])!=='ACTIVE') throw authError_('SCHOOL_INACTIVE','School access is not active.',403);
+  const fields=['school_id','legal_name','display_name','school_type','status','region','timezone'];
+  const result={};fields.forEach(k=>{const i=headers.indexOf(k);if(i>=0)result[k]=row[i];});
+  return result;
+}
+function requireSchoolAdmin_(principal) {
+  if(!principal||!principal.sessionValidated||principal.role!=='SCHOOL_ADMIN'||!principal.schoolId)
+    throw authError_('FORBIDDEN','School administrator permission is required.',403);
+}
