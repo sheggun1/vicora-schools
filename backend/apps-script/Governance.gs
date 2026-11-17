@@ -1,0 +1,130 @@
+/** Platform-controlled feature catalogue, plan entitlements and tenant grants. */
+function listFeatureCatalogue_() {
+ const sheet=getRegistrySpreadsheet_().getSheetByName('FeatureCatalogue'),values=sheet.getDataRange().getValues();
+ if(values.length<2)return [];
+ const h=values[0].map(String);
+ return values.slice(1).filter(r=>r[0]).map(r=>rowObject_(h,r));
+}
+function saveFeatureCatalogueItem_(principal,input) {
+ requirePlatformRole_(principal);
+ const id=requireFeatureKey_(input.featureId),name=requireText_(input.name,'feature name',120);
+ const description=requireText_(input.description,'feature description',500);
+ const category=requireText_(input.category,'feature category',60);
+ const status=String(input.implementationStatus||'PLANNED').toUpperCase();
+ if(['PLANNED','AVAILABLE','DEPRECATED'].indexOf(status)<0)throw appError_('VALIDATION_ERROR','Invalid implementation status.',422);
+ const enabled=parseBoolean_(input.platformEnabled,'platformEnabled');
+ if(status==='AVAILABLE'&&enabled&&!requireText_(input.verificationEvidence,'verification evidence',300))
+   throw appError_('VALIDATION_ERROR','Evidence is required before enabling an available capability.',422);
+ if(status!=='AVAILABLE'&&enabled)throw appError_('VALIDATION_ERROR','Only AVAILABLE capabilities can be platform-enabled.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('FeatureCatalogue'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('feature_id')])===id),now=new Date().toISOString();
+  const record={feature_id:id,name:name,description:description,category:category,implementation_status:status,platform_enabled:enabled,
+   minimum_schema_version:String(input.minimumSchemaVersion||'1'),created_at:idx>0?values[idx][h.indexOf('created_at')]:now,updated_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('FEATURE_CATALOGUE_SAVED','FEATURE',id,'SUCCESS',{status:status,platformEnabled:enabled,evidence:status==='AVAILABLE'?String(input.verificationEvidence):''},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function listPlans_() {
+ const ss=getRegistrySpreadsheet_(),sheet=ss.getSheetByName('Plans'),values=sheet.getDataRange().getValues();
+ if(values.length<2)return [];
+ const h=values[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
+ return values.slice(1).filter(r=>r[0]).map(r=>{
+  const p=rowObject_(h,r);p.features=ev.slice(1).filter(x=>String(x[eh.indexOf('plan_id')])===String(p.plan_id)).map(x=>({featureId:x[eh.indexOf('feature_id')],included:x[eh.indexOf('included')]===true||String(x[eh.indexOf('included')]).toUpperCase()==='TRUE',limitsJson:x[eh.indexOf('limits_json')]}));return p;
+ });
+}
+function savePlan_(principal,input) {
+ requirePlatformRole_(principal);
+ const id=String(input.planId||'').trim()||('plan_'+Utilities.getUuid().replace(/-/g,''));
+ const name=requireText_(input.name,'plan name',100),description=String(input.description||'').trim().slice(0,500);
+ const status=String(input.status||'ACTIVE').toUpperCase();
+ if(['ACTIVE','INACTIVE','ARCHIVED'].indexOf(status)<0)throw appError_('VALIDATION_ERROR','Invalid plan status.',422);
+ const period=String(input.billingPeriod||'CUSTOM').toUpperCase();
+ if(['MONTHLY','QUARTERLY','ANNUAL','CUSTOM','FREE'].indexOf(period)<0)throw appError_('VALIDATION_ERROR','Invalid billing period.',422);
+ const limits=input.limits&&typeof input.limits==='object'?JSON.stringify(input.limits):'{}';
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('Plans'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('plan_id')])===id),now=new Date().toISOString();
+  const record={plan_id:id,name:name,description:description,status:status,billing_period:period,limits_json:limits,
+   created_at:idx>0?values[idx][h.indexOf('created_at')]:now,updated_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('PLAN_SAVED','PLAN',id,'SUCCESS',{status:status,billingPeriod:period},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function setPlanFeature_(principal,input) {
+ requirePlatformRole_(principal);
+ const planId=requireText_(input.planId,'plan ID',100),featureId=requireFeatureKey_(input.featureId);
+ const included=parseBoolean_(input.included,'included');
+ const catalogue=listFeatureCatalogue_().find(f=>String(f.feature_id)===featureId);
+ if(!catalogue||catalogue.implementation_status!=='AVAILABLE'||catalogue.platform_enabled!==true)
+   throw appError_('CONFLICT','Only platform-enabled AVAILABLE features can be added to a plan.',409);
+ const sheet=getRegistrySpreadsheet_().getSheetByName('Plans'),pv=sheet.getDataRange().getValues(),ph=pv[0].map(String);
+ if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId&&String(r[ph.indexOf('status')])==='ACTIVE'))
+   throw appError_('NOT_FOUND','An ACTIVE plan was not found.',404);
+ const ent=getRegistrySpreadsheet_().getSheetByName('PlanFeatureEntitlements'),values=ent.getDataRange().getValues(),h=values[0].map(String);
+ const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('plan_id')])===planId&&String(r[h.indexOf('feature_id')])===featureId);
+ const record={plan_id:planId,feature_id:featureId,included:included,limits_json:JSON.stringify(input.limits||{})};
+ if(idx>0)ent.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+ else ent.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+ appendAudit_('PLAN_FEATURE_CHANGED','PLAN',planId,'SUCCESS',{featureId:featureId,included:included},principal);
+ return record;
+}
+function listSchoolFeatureAccess_(schoolId) {
+ const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const subs=ss.getSheetByName('Subscriptions'),sv=subs.getDataRange().getValues(),sh=sv[0].map(String);
+ const subRow=sv.slice(1).find(r=>String(r[sh.indexOf('school_id')])===schoolId);
+ const subscription=subRow?rowObject_(sh,subRow):null;
+ const plans=listPlans_(),plan=subscription?plans.find(p=>String(p.plan_id)===String(subscription.plan_id)):null;
+ const entitlements=new Set((plan&&plan.features||[]).filter(x=>x.included).map(x=>String(x.featureId)));
+ const assignments=ss.getSheetByName('SchoolFeatureAssignments'),av=assignments.getDataRange().getValues(),ah=av[0].map(String);
+ const amap={};av.slice(1).filter(r=>String(r[ah.indexOf('school_id')])===schoolId).forEach(r=>amap[String(r[ah.indexOf('feature_id')])]=rowObject_(ah,r));
+ const now=new Date(),features=listFeatureCatalogue_().map(f=>{
+  const a=amap[String(f.feature_id)]||null;
+  const result=evaluateFeatureAccess_({userId:'platform-view',schoolId:schoolId,sessionValidated:true},f,
+   subscription,entitlements.has(String(f.feature_id)),a,now);
+  return {featureId:f.feature_id,name:f.name,description:f.description,category:f.category,
+   implementationStatus:f.implementation_status,platformEnabled:f.platform_enabled===true||String(f.platform_enabled).toUpperCase()==='TRUE',
+   planIncluded:entitlements.has(String(f.feature_id)),assignment:a?{enabled:a.enabled===true||String(a.enabled).toUpperCase()==='TRUE',source:a.source,startsAt:a.starts_at,endsAt:a.ends_at,reason:a.reason}:null,
+   allowed:result.allowed,reason:result.reason};
+ });
+ return {school:{schoolId:schoolId,name:school.display_name||school.legal_name,status:school.status},subscription:subscription,plan:plan?{planId:plan.plan_id,name:plan.name}:null,features:features};
+}
+function setSchoolFeatureAssignment_(principal,input) {
+ requirePlatformRole_(principal);
+ const schoolId=requireText_(input.schoolId,'school ID',100),featureId=requireFeatureKey_(input.featureId);
+ const enabled=parseBoolean_(input.enabled,'enabled'),reason=requireText_(input.reason,'reason',500);
+ const school=readSchool_(getRegistrySpreadsheet_(),schoolId);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ const feature=listFeatureCatalogue_().find(f=>String(f.feature_id)===featureId);
+ if(!feature)throw appError_('NOT_FOUND','Feature was not found.',404);
+ if(enabled&&(feature.implementation_status!=='AVAILABLE'||!(feature.platform_enabled===true||String(feature.platform_enabled).toUpperCase()==='TRUE')))
+   throw appError_('CONFLICT','This capability is not available platform-wide.',409);
+ const source=String(input.source||'SUPER_ADMIN_OVERRIDE').toUpperCase();
+ if(['SUPER_ADMIN_GRANT','SUPER_ADMIN_OVERRIDE'].indexOf(source)<0)throw appError_('VALIDATION_ERROR','Invalid assignment source.',422);
+ const startsAt=input.startsAt?new Date(input.startsAt).toISOString():'',endsAt=input.endsAt?new Date(input.endsAt).toISOString():'';
+ if(startsAt&&endsAt&&new Date(endsAt).getTime()<=new Date(startsAt).getTime())throw appError_('VALIDATION_ERROR','End date must be later than start date.',422);
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sheet=getRegistrySpreadsheet_().getSheetByName('SchoolFeatureAssignments'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
+  const idx=values.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId&&String(r[h.indexOf('feature_id')])===featureId);
+  const now=new Date().toISOString(),record={school_id:schoolId,feature_id:featureId,enabled:enabled,source:source,
+   starts_at:startsAt,ends_at:endsAt,reason:reason,changed_by:principal.userId,changed_at:now};
+  if(idx>0)sheet.getRange(idx+1,1,1,h.length).setValues([h.map(k=>record[k]===undefined?values[idx][h.indexOf(k)]:record[k])]);
+  else sheet.appendRow(h.map(k=>record[k]===undefined?'':record[k]));
+  appendAudit_('SCHOOL_FEATURE_ASSIGNMENT_CHANGED','SCHOOL',schoolId,'SUCCESS',{featureId:featureId,enabled:enabled,source:source,reason:reason,startsAt:startsAt,endsAt:endsAt},principal);
+  return record;
+ }finally{lock.releaseLock();}
+}
+function readSchool_(ss,schoolId) {
+ const values=ss.getSheetByName('Schools').getDataRange().getValues(),h=values[0].map(String);
+ const row=values.slice(1).find(r=>String(r[h.indexOf('school_id')])===schoolId);
+ return row?rowObject_(h,row):null;
+}
+function rowObject_(headers,row) {const o={};headers.forEach((k,i)=>o[k]=row[i]);return o;}
