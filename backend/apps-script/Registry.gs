@@ -1,4 +1,4 @@
-const REGISTRY_SCHEMA_VERSION='3';
+const REGISTRY_SCHEMA_VERSION='4';
 const REGISTRY_TABLES={
  Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
  SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','created_at','region','idempotency_key'],
@@ -13,7 +13,8 @@ const REGISTRY_TABLES={
  PlatformSettings:['setting_key','setting_value','updated_by','updated_at'],
  Sessions:['token_hash','user_id','role','created_at','expires_at','revoked_at','status','school_id'],
  LoginAttempts:['email','attempted_at','success'],
- ApplicationAttempts:['email','attempted_at']
+ ApplicationAttempts:['email','attempted_at'],
+ ActivationAttempts:['email','attempted_at']
 };
 function setupRegistrySchema(){
  const id=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');if(!id)throw new Error('Set VICORA_REGISTRY_SPREADSHEET_ID in this project Script Properties first.');
