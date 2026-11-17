@@ -30,6 +30,11 @@ All backend `.gs` modules have been combined, in dependency order, into `Code.gs
 - School profile editing, school/subscription detail view and subscription lifecycle status changes, including trial and payment grace dates.
 - Added `school-admin.html` / `school-admin.js` sign-in and school dashboard UI. It keeps the session token in memory only and displays the authenticated school's profile, subscription and effective features.
 - School admins can retrieve effective feature access for their own tenant; tenant ID is derived from the validated session.
+- Tenant provisioning source: school approval creates a separate operational spreadsheet and Drive folder, stores their IDs in the central registry, and creates the initial tenant tables. Provisioning records resource IDs incrementally so an interrupted setup can be resumed by reconciliation.
+- Tenant operational schema for students, staff, academic years, terms, classes, subjects, assessments, scores, fees, payments, timetables, homework, submissions, courses, lessons, announcements, parent accounts/links, notifications, documents, school settings and backups.
+- Feature-gated, tenant-scoped generic record list/get/create/update/archive APIs; school IDs are resolved from the validated server session, never from the request body.
+- Score approval endpoint, school overview counts, tenant backup creation/listing, and protected platform audit listing.
+- Default feature catalogue entries are seeded as PLANNED and disabled; a Super Admin must verify and enable a capability before it can be assigned to a plan or school.
 - Governance writes are audited with the authenticated actor, school target and reason.
 
 ## API actions
@@ -38,7 +43,7 @@ Public: `applications.submit`, `activation.redeem`.
 
 Authentication: `auth.login`, `auth.me`, `auth.logout`.
 
-School administrator: `school.context`, `school.features.list`.
+School administrator: `school.context`, `school.features.list`, `school.overview`, `school.records.list`, `school.records.get`, `school.records.create`, `school.records.update`, `school.records.archive`, `school.scores.approve`, `school.backups.create`, `school.backups.list`.
 
 Platform Super Admin:
 - `platform.schools`, `platform.applications.list`, `platform.applications.review`
@@ -56,7 +61,9 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. Edit `VICORA_CONFIG.registrySpreadsheetId` at the top of `Code.gs` to change the default; an optional Script Properties value named `VICORA_REGISTRY_SPREADSHEET_ID` overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended empty VICORA spreadsheet. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
+The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spreadsheet. Edit `VICORA_CONFIG.registrySpreadsheetId` at the top of `Code.gs` to change the default; an optional Script Properties value named `VICORA_REGISTRY_SPREADSHEET_ID` overrides that default. Run `setupRegistrySchema()` only after confirming that this is the intended VICORA spreadsheet. Registry schema version 4 contains 15 tables and adds missing headers without clearing rows. It also seeds the platform feature catalogue with disabled PLANNED entries. Never use a GTMC spreadsheet or ID.
+
+Each approved school receives its own spreadsheet and Drive folder through `provisionSchoolTenant_`. The tenant schema is version 1. Apps Script manifest scopes include Google Sheets and Drive access. Tenant resource IDs are stored in `Schools.operational_database_ref` and `Schools.storage_root_ref` and are not returned to school users.
 
 ## Important security and lifecycle notes
 
@@ -72,7 +79,7 @@ The combined `Code.gs` is preconfigured to use the new VICORA-owned registry spr
 
 ## Not yet implemented / not live
 
-No Apps Script project, spreadsheet, deployment, real plan, school or credentials have been created. No Google Drive folders or tenant operational databases are provisioned. No real activation, login or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing Platform Admin `index.html` remains a prototype and is not yet connected to these APIs. The School Admin page is API-wired in source but cannot be considered operational until an Apps Script deployment and browser CORS/network test succeed. Do not use with real school data yet.
+No Apps Script project or deployment has been created, and no tenant database or Drive folder has been provisioned yet. The provisioning workflow exists in source and runs during school approval after the Apps Script project is configured. No live activation, login, CRUD operation, backup or governance mutation has been run. Runtime, security, concurrency, quota, browser and end-to-end tests have not been run. The existing Platform Admin `index.html` remains a prototype and is not yet connected to these APIs. The School Admin page is API-wired in source but cannot be considered operational until an Apps Script deployment and browser CORS/network test succeed. Generic tenant CRUD currently supports the SCHOOL_ADMIN role only; separate staff, teacher, parent and student authentication/permissions remain to be implemented. Domain-specific workflows such as result calculations/approval policy, payment reconciliation, parent/student self-service, file upload, backup restoration and report generation remain future work. Do not use with real school data yet.
 
 ## Local policy unit test
 
