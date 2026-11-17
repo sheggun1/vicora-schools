@@ -1,26 +1,28 @@
 # VICORA School — API Contract (Draft)
 
-These are source-level contracts, not deployed endpoints. Authenticated routes require a valid revocable server-side session. The public application route accepts no privileged fields.
+Source-level contract only; no endpoint is deployed. Public routes accept no privileged identity or tenant fields.
 
-## Public onboarding
-- POST action `applications.submit`: schoolName, schoolType, applicantName, applicantEmail, applicantPhone, optional region and idempotencyKey. Returns applicationId and PENDING status.
-- Activation-key redemption and status checking are not implemented yet.
+## Public
+- `applications.submit`: validated school application.
+- `activation.redeem`: activationKey, registered contact email, administratorName and password (14–256 chars). Consumes a valid unexpired key once, creates the first school administrator and activates school/subscription.
+
+## Authentication
+- `auth.login`: email/password. Server determines platform Super Admin versus school administrator from registered identities; never accept a role or school ID from the client.
+- `auth.me`, `auth.logout`: require sessionToken. Sessions are opaque, hashed at rest, eight-hour and revocable.
+
+## School administrator
+- `school.context`: sessionToken only; returns the school bound to the validated session. Client-supplied school ID is not accepted.
 
 ## Platform Super Admin
-- POST action `platform.applications.list`: sessionToken; returns allowlisted application fields.
-- POST action `platform.applications.review`: sessionToken, applicationId, decision (APPROVE or REJECT), reason; APPROVE additionally requires planId for an existing ACTIVE plan.
-- Approval creates registry metadata only: school status ACTIVATION_PENDING, subscription PENDING_ACTIVATION and a 72-hour single-use-intended activation key. Only its hash is stored. Raw key is returned once in the authenticated approval response.
-- POST action `platform.schools`: sessionToken; returns allowlisted school metadata.
+- `platform.applications.list`, `platform.applications.review`, `platform.schools`: require a validated SUPER_ADMIN session.
 
 ## Security behavior
-- 401 invalid, expired or revoked session.
-- 403 authenticated but unauthorized.
-- 404 unknown resource.
-- 409 invalid lifecycle transition / already-reviewed application.
-- 422 validation failure.
-- 429 per-email throttle.
-- Do not trust client-supplied review status, school ID, plan state, role or tenant membership.
-- Do not expose operational storage references, password verifiers, session hashes or activation-key hashes.
+- Passwords use salted PBKDF2-HMAC-SHA256 verifiers; never plaintext.
+- Activation key is hashed at rest, single-use and expires after 72 hours.
+- School admin activation email must match the approved school's registered contact email.
+- Tenant identity is derived from the server-side session.
+- 401 invalid/expired/revoked session; 403 forbidden; 404 not found; 409 lifecycle conflict; 422 validation; 429 rate limited.
+- Never return password verifiers, session hashes, activation hashes or internal storage references.
 
 ## Deferred
-School provisioning, activation-key redemption, school administrator authentication, feature assignment mutation, billing and tenant operational databases remain unimplemented. No attendance feature, route, schema or permission is included.
+School operational database provisioning, Drive storage, additional staff roles, password reset, email delivery, feature assignment mutation and billing are not implemented. No attendance feature, route, schema or permission is included.
