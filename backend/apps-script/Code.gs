@@ -842,6 +842,12 @@ function provisionSchoolTenant_(schoolId,schoolName){
  appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:!!databaseId,storageCreated:!!folderId});
  return {status:'PROVISIONED',databaseReady:true,storageReady:true};
 }
+function provisionSchoolTenantForAdmin_(schoolId){
+ const id=requireText_(schoolId,'school ID',100),school=readSchool_(getRegistrySpreadsheet_(),id);
+ if(!school)throw appError_('NOT_FOUND','School was not found.',404);
+ if(['ACTIVATION_PENDING','ACTIVE','PROVISIONING'].indexOf(String(school.status))<0)throw appError_('CONFLICT','School status does not permit provisioning.',409);
+ return provisionSchoolTenant_(id,String(school.display_name||school.legal_name));
+}
 function readSchool_(registry,schoolId){
  const sh=registry.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String);
  const row=v.slice(1).find(r=>String(r[h.indexOf('school_id')])===String(schoolId));
@@ -997,6 +1003,7 @@ function doPost(e){
   if(action==='platform.school.features.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(requireText_(body.schoolId,'school ID',100))});}
   if(action==='platform.school.features.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setSchoolFeatureAssignment_(principal,body)});}
   if(action==='platform.school.get'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:getSchoolManagementDetail_(requireText_(body.schoolId,'school ID',100))});}
+  if(action==='platform.school.provision'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:provisionSchoolTenantForAdmin_(body.schoolId)});}
   if(action==='platform.school.update'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:updateSchoolProfile_(principal,body)});}
   if(action==='platform.school.subscription.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setSchoolSubscriptionStatus_(principal,body)});}
   return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
