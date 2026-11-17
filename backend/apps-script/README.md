@@ -2,6 +2,12 @@
 
 This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, data, spreadsheet, credentials, APIs or deployment dependency.
 
+## Editable configuration
+
+At the top of `Code.gs`, edit the `VICORA_CONFIG` section for non-secret settings such as the registry spreadsheet ID. The supplied VICORA spreadsheet ID is already filled in.
+
+Do not put `VICORA_PLATFORM_ADMIN_KEY`, bootstrap passwords, API secrets or private keys in `Code.gs`. Add those only under Apps Script **Project Settings → Script Properties**. The bootstrap email and password are temporary setup properties and are deleted after successful Super Admin creation; the platform setup key is also consumed then.
+
 ## Simple deployment (one code file)
 
 1. Create a **standalone** Google Apps Script project named `VICORA School Backend`.
