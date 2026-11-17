@@ -50,7 +50,7 @@ Platform Super Admin:
 - `platform.features.list`, `platform.features.save`
 - `platform.plans.list`, `platform.plans.save`, `platform.plans.feature.set`
 - `platform.school.features.list`, `platform.school.features.set`
-- `platform.school.get`, `platform.school.update`, `platform.school.subscription.set`
+- `platform.school.get`, `platform.school.update`, `platform.school.subscription.set`, `platform.school.provision` (Super Admin retry/recovery for tenant provisioning)
 - `platform.audit.list` (Super Admin only; returns the newest audit events, with a maximum requested limit of 250)
 
 Feature catalogue save requires a stable lowercase featureId, name, description, category, implementationStatus and platformEnabled. A feature can be platform-enabled only when AVAILABLE; enabling it requires a verificationEvidence reference. This is an administrative assertion, not automated proof that tests passed. Only platform-enabled AVAILABLE features can be added to plans or enabled for a school.
