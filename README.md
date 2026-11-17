@@ -15,9 +15,7 @@ This repository is the dedicated source of truth for VICORA School. It is not co
 
 ## Current status
 
-Phase 1 foundation: product identity, responsive interface shell and architecture guardrails.
-
-The current interface remains a front-end prototype. An independent Apps Script scaffold now exists under backend/apps-script with registry schema, PBKDF2 password verification, Super Admin bootstrap, login throttling, hashed revocable sessions, audit logging and authenticated read routes. It has not been run in Google's Apps Script environment or deployed. Tenant provisioning, school-admin authentication and feature-assignment mutations remain incomplete. Do not use it with real school data.
+Phase 1 backend foundation is now substantially expanded in `backend/apps-script/Code.gs`. The source includes platform registry and governance, Super Admin and School Admin authentication, school application/approval/activation, automatic per-school spreadsheet and Drive-folder provisioning on approval, tenant-scoped operational tables, feature-gated school record APIs, score approval, backup creation, and platform audit retrieval. The frontend remains a prototype and is intentionally being deferred. The Apps Script code has not yet been run or deployed in Google's environment; do not use it with real school data.
 
 ## Local preview
 
@@ -26,7 +24,7 @@ Open `index.html` in a modern browser. The interface uses local static assets on
 ## Planned platform boundaries
 
 1. Platform registry: school applications, school metadata, plans, subscriptions and feature catalogue.
-2. Tenant data boundary: separate data store and file storage for each school.
+2. Tenant data boundary: separate operational spreadsheet and Drive folder provisioned for each approved school.
 3. Platform administration: school approval, provisioning, subscription administration and feature assignment.
 4. School administration: configure only the features granted to that school.
 5. Academic operations: students, staff, classes, subjects, assessments, results and reports.
