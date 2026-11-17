@@ -4,7 +4,7 @@ This is a separate VICORA-owned Apps Script codebase. It has no GTMC project, da
 
 ## Implemented in source
 
-- Non-destructive registry schema (14 tables).
+- Non-destructive registry schema (15 tables).
 - Platform Super Admin bootstrap, salted PBKDF2-HMAC-SHA256 password verifier, login throttling and revocable hashed sessions.
 - Public school application submission and authenticated Super Admin approve/reject workflow.
 - Approval creates a pending school, subscription and one-time 72-hour activation key; only the key hash is stored.
@@ -39,12 +39,12 @@ School profile updates accept only display_name, legal_name, contact_email, cont
 
 ## Registry schema update
 
-Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. Schema version 3 contains 14 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
+Set `VICORA_REGISTRY_SPREADSHEET_ID` to a NEW, empty VICORA-owned spreadsheet in this Apps Script project's Script Properties, then run `setupRegistrySchema()`. Schema version 4 contains 15 tables. The setup function extends missing headers without clearing rows. Never use a GTMC spreadsheet or ID.
 
 ## Important security and lifecycle notes
 
 - School activation requires the approved school's registered contact email and a password of 14–256 characters.
-- Activation key is single-use-intended, hashed at rest and expires after 72 hours.
+- Activation key is single-use-intended, hashed at rest, expires after 72 hours and redemption attempts are throttled per administrator email.
 - Password verifiers use PBKDF2-HMAC-SHA256; raw passwords and activation keys are not stored.
 - Sessions are opaque, hashed at rest, eight-hour and revocable.
 - School ID is bound to the server-side session. Client-supplied school IDs are not used for school-admin access.
