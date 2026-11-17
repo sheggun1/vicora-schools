@@ -757,6 +757,7 @@ function doPost(e){
   if(action==='auth.logout')return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
   if(action==='school.context'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getSchoolContext_(principal)});}
   if(action==='platform.schools'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchools_()});}
+  if(action==='platform.audit.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listPlatformAudit_(body.limit)});}
   if(action==='platform.applications.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolApplications_()});}
   if(action==='platform.applications.review'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:reviewSchoolApplication_(principal,body)});}
   if(action==='school.features.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(principal.schoolId)});}
@@ -775,6 +776,19 @@ function doPost(e){
 }
 function requirePlatformRole_(principal){
  if(!principal||!principal.sessionValidated||principal.role!=='SUPER_ADMIN'||principal.schoolId)throw authError_('FORBIDDEN','Platform Super Admin permission is required.',403);
+}
+function listPlatformAudit_(requestedLimit){
+ const parsed=Number(requestedLimit||100),limit=Math.max(1,Math.min(250,Number.isFinite(parsed)?Math.floor(parsed):100));
+ const sheet=getRegistrySpreadsheet_().getSheetByName('PlatformAudit');
+ if(!sheet)return [];
+ const lastRow=sheet.getLastRow();if(lastRow<2)return [];
+ const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(String);
+ const start=Math.max(2,lastRow-limit+1),rows=sheet.getRange(start,1,lastRow-start+1,sheet.getLastColumn()).getValues();
+ return rows.reverse().map(row=>{
+  const item={};headers.forEach((key,index)=>{if(index<row.length)item[key]=row[index];});
+  try{item.safe_metadata=JSON.parse(String(item.safe_metadata||'{}'));}catch(_){item.safe_metadata={unavailable:true};}
+  return item;
+ });
 }
 function listSchools_(){
  const sheet=getRegistrySpreadsheet_().getSheetByName('Schools'),values=sheet.getDataRange().getValues();if(values.length<2)return [];
