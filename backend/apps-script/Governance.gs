@@ -141,7 +141,9 @@ function getSchoolManagementDetail_(schoolId) {
  const row=values.slice(1).filter(r=>String(r[h.indexOf('school_id')])===schoolId).sort((a,b)=>new Date(b[h.indexOf('created_at')]).getTime()-new Date(a[h.indexOf('created_at')]).getTime())[0];
  const sub=row?rowObject_(h,row):null;
  const plans=listPlans_(),plan=sub?plans.find(p=>String(p.plan_id)===String(sub.plan_id)):null;
- return {school:school,subscription:sub,plan:plan?{planId:plan.plan_id,name:plan.name,status:plan.status}:null,
+ const safeSchool={};['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone'].forEach(k=>{if(school[k]!==undefined)safeSchool[k]=school[k];});
+ const safeSub=sub?{}:null;if(safeSub) ['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'].forEach(k=>{if(sub[k]!==undefined)safeSub[k]=sub[k];});
+ return {school:safeSchool,subscription:safeSub,plan:plan?{planId:plan.plan_id,name:plan.name,status:plan.status}:null,
    featureAccess:listSchoolFeatureAccess_(schoolId)};
 }
 function updateSchoolProfile_(principal,input) {
@@ -168,9 +170,11 @@ function setSchoolSubscriptionStatus_(principal,input) {
  const reason=requireText_(input.reason,'subscription change reason',500);
  const allowed=['TRIAL','ACTIVE','PAYMENT_DUE','EXPIRED','SUSPENDED','CANCELLED'];
  if(allowed.indexOf(status)<0)throw appError_('VALIDATION_ERROR','Unsupported subscription status.',422);
- const trialDate=input.trialEndsAt?new Date(input.trialEndsAt):null;
+ const trialDate=input.trialEndsAt?new Date(input.trialEndsAt):null,graceDate=input.graceEndsAt?new Date(input.graceEndsAt):null;
  if(trialDate&&isNaN(trialDate.getTime()))throw appError_('VALIDATION_ERROR','Trial end date is invalid.',422);
+ if(graceDate&&isNaN(graceDate.getTime()))throw appError_('VALIDATION_ERROR','Grace end date is invalid.',422);
  if(status==='TRIAL'&&!trialDate)throw appError_('VALIDATION_ERROR','A trial end date is required for TRIAL status.',422);
+ if(status==='PAYMENT_DUE'&&!graceDate)throw appError_('VALIDATION_ERROR','A grace end date is required for PAYMENT_DUE status.',422);
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try {
   const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
@@ -185,12 +189,13 @@ function setSchoolSubscriptionStatus_(principal,input) {
    sheet.getRange(row,h.indexOf('trial_ends_at')+1).setValue(trialDate.toISOString());
    if(!values[idx][h.indexOf('starts_at')])sheet.getRange(row,h.indexOf('starts_at')+1).setValue(now);
   }
+  if(status==='PAYMENT_DUE')sheet.getRange(row,h.indexOf('grace_ends_at')+1).setValue(graceDate.toISOString());
   const schoolSheet=ss.getSheetByName('Schools'),sv=schoolSheet.getDataRange().getValues(),sh=sv[0].map(String);
   const sidx=sv.findIndex((r,i)=>i>0&&String(r[sh.indexOf('school_id')])===schoolId);
   const schoolState={TRIAL:'ACTIVE',ACTIVE:'ACTIVE',PAYMENT_DUE:'PAYMENT_DUE',EXPIRED:'EXPIRED',SUSPENDED:'SUSPENDED',CANCELLED:'CANCELLED'}[status];
   schoolSheet.getRange(sidx+1,sh.indexOf('status')+1).setValue(schoolState);
   schoolSheet.getRange(sidx+1,sh.indexOf('updated_at')+1).setValue(now);
-  appendAudit_('SCHOOL_SUBSCRIPTION_STATUS_CHANGED','SCHOOL',schoolId,'SUCCESS',{status:status,reason:reason,trialEndsAt:trialDate?trialDate.toISOString():''},principal);
+  appendAudit_('SCHOOL_SUBSCRIPTION_STATUS_CHANGED','SCHOOL',schoolId,'SUCCESS',{status:status,reason:reason,trialEndsAt:trialDate?trialDate.toISOString():'',graceEndsAt:graceDate?graceDate.toISOString():''},principal);
   return {schoolId:schoolId,subscriptionStatus:status,schoolStatus:schoolState,updatedAt:now};
  } finally {lock.releaseLock();}
 }
