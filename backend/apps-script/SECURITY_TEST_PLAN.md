@@ -3,42 +3,37 @@
 This is a test plan, not evidence that tests have passed.
 
 ## Registry
-- [ ] Setup fails without VICORA_REGISTRY_SPREADSHEET_ID.
-- [ ] Setup creates all 14 tables on a new empty VICORA registry.
-- [ ] Re-running setup preserves rows and appends only missing headers.
+- [ ] Schema version 3 creates/extends all 14 tables without deleting rows.
 - [ ] No GTMC IDs, spreadsheet references, credentials, APIs or deployment settings are present.
 
-## Public applications
-- [ ] Missing/oversized fields, invalid email/phone and unsupported school type are rejected.
-- [ ] Applicant cannot set review status, school ID, plan, role or approval fields.
-- [ ] Per-email limit is enforced over the rolling 60-minute window.
-- [ ] Same valid idempotency key returns the original application without creating a duplicate.
-- [ ] Different request reference creates a distinct application.
-- [ ] Application data is stored only in VICORA registry.
+## Application and approval
+- [ ] Validate public application inputs, per-email rate limit and idempotency.
+- [ ] Applicant cannot set review state, school ID, plan or privileged role.
+- [ ] Only Super Admin can list/review; only PENDING applications can be reviewed.
+- [ ] Approval requires ACTIVE plan and creates ACTIVATION_PENDING school/subscription plus hashed expiring activation key.
+- [ ] Interrupted approval remains PROCESSING_APPROVAL for manual reconciliation.
 
-## Super Admin review
-- [ ] Unauthenticated and non-Super-Admin requests cannot list or review applications.
-- [ ] Unknown application returns NOT_FOUND.
-- [ ] Only PENDING applications can be reviewed; repeated decisions return CONFLICT.
-- [ ] Rejection requires an audit reason and creates no school, subscription or key.
-- [ ] Approval requires an existing ACTIVE plan.
-- [ ] Approval creates a unique school ID and ACTIVATION_PENDING school.
-- [ ] Approval creates a PENDING_ACTIVATION subscription for the selected plan.
-- [ ] Activation key has sufficient entropy, is stored only as a hash, expires in 72 hours and is returned only once to the authenticated reviewer.
-- [ ] Audit metadata contains no activation secret or hash.
-- [ ] Simulated failure between sheet writes is detected and safely recoverable; no duplicate school or key on retry.
+## Activation and school admin
+- [ ] Invalid, expired, revoked and already-used keys are rejected with a generic response.
+- [ ] Activation requires exact registered school contact email.
+- [ ] Activation rejects the platform Super Admin email and any existing administrator email.
+- [ ] Weak passwords and malformed email are rejected.
+- [ ] Activation creates one SCHOOL_ADMIN with salted PBKDF2 verifier; plaintext password is never stored.
+- [ ] Activation key is marked used once; school and pending subscription become ACTIVE only on successful activation.
+- [ ] Unauthenticated/non-school principals cannot access school.context.
+- [ ] School context derives school ID from server session; client-supplied school IDs have no effect.
+- [ ] School login rejects disabled accounts, wrong passwords and rate-limited attempts.
+- [ ] School sessions expire and can be revoked; stored token is only a hash.
+- [ ] School admin cannot invoke platform routes.
 
-## Authentication, authorization and audit
-- [ ] Bootstrap succeeds once and removes temporary credential properties.
-- [ ] Password verifier is salted PBKDF2-HMAC-SHA256, not plaintext.
-- [ ] Failed-login throttle, session expiry and revocation work.
-- [ ] Platform routes require Super Admin role.
-- [ ] Audit events are appended and do not contain credentials or secrets.
+## Platform authentication and audit
+- [ ] Super Admin bootstrap remains one-time.
+- [ ] Platform and school sessions have distinct roles and school binding.
+- [ ] Audit records activation and login outcomes without passwords, tokens or activation keys.
 
 ## Before public deployment
-- [ ] Run all tests in actual Apps Script runtime.
-- [ ] Test lock contention, partial write recovery and idempotency under concurrency.
-- [ ] Validate PBKDF2 runtime and execution quotas.
-- [ ] Add edge-level abuse controls; Apps Script handler has no trustworthy client IP.
-- [ ] Review deployment access model, secret delivery, tenant isolation and backup/restore.
-- [ ] Perform independent security review and load testing.
+- [ ] Run tests in actual Apps Script runtime.
+- [ ] Test concurrent key redemption, partial multi-sheet failures and lock contention.
+- [ ] Validate PBKDF2 runtime/quota and edge-level abuse controls.
+- [ ] Review deployment access, tenant isolation and backup/restore.
+- [ ] Complete independent security review and load testing.
