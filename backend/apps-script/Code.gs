@@ -936,6 +936,20 @@ function approveTenantScore_(principal,id){
  appendAudit_('SCORE_APPROVED','Scores',id,'SUCCESS',{schoolId:principal.schoolId},principal);
  return {recordId:id,approvalStatus:'APPROVED'};
 }
+function getTenantReportSummary_(principal){
+ requireSchoolAdmin_(principal);
+ const db=getTenantSpreadsheet_(principal),summary={schoolId:principal.schoolId,generatedAt:new Date().toISOString(),students:0,staff:0,classes:0,subjects:0,assessments:0,scoresPending:0,scoresApproved:0,feesScheduled:0,paymentsRecorded:0,feesAmount:0,paymentsAmount:0};
+ const count=(table)=>{const sh=db.getSheetByName(table),v=sh.getDataRange().getValues(),h=v[0].map(String),del=h.indexOf('deleted_at');return v.slice(1).filter(r=>del<0||!r[del]).length;};
+ summary.students=count('Students');summary.staff=count('Staff');summary.classes=count('Classes');summary.subjects=count('Subjects');summary.assessments=count('Assessments');
+ const scores=db.getSheetByName('Scores'),sv=scores.getDataRange().getValues(),sh=sv[0].map(String);
+ sv.slice(1).filter(r=>!r[sh.indexOf('deleted_at')]).forEach(r=>{if(String(r[sh.indexOf('approval_status')])==='APPROVED')summary.scoresApproved++;else summary.scoresPending++;});
+ const fees=db.getSheetByName('Fees'),fv=fees.getDataRange().getValues(),fh=fv[0].map(String);
+ fv.slice(1).filter(r=>!r[fh.indexOf('deleted_at')]).forEach(r=>{summary.feesScheduled++;summary.feesAmount+=Number(r[fh.indexOf('amount')])||0;});
+ const payments=db.getSheetByName('Payments'),pv=payments.getDataRange().getValues(),ph=pv[0].map(String);
+ pv.slice(1).filter(r=>!r[ph.indexOf('deleted_at')]).forEach(r=>{summary.paymentsRecorded++;if(String(r[ph.indexOf('status')]).toUpperCase()!=='VOID')summary.paymentsAmount+=Number(r[ph.indexOf('amount')])||0;});
+ ['students','staff','classes','subjects','assessments','scoresPending','scoresApproved'].forEach(k=>{const feature=k==='students'?'student_records':k==='staff'?'staff_records':k==='assessments'||k.indexOf('scores')===0?'assessment_results':'academic_setup';});
+ return summary;
+}
 function createTenantBackup_(principal){
  requireSchoolAdmin_(principal);
  const registry=getRegistrySpreadsheet_(),school=readSchool_(registry,principal.schoolId);
@@ -982,6 +996,7 @@ function doPost(e){
   if(action==='auth.logout')return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
   if(action==='school.context'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getSchoolContext_(principal)});}
   if(action==='school.overview'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantOverview_(principal)});}
+  if(action==='school.reports.summary'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantReportSummary_(principal)});}
   if(action==='school.backups.create'){requireSchoolAdmin_(principal);return jsonResponse_(201,{ok:true,data:createTenantBackup_(principal)});}
   if(action==='school.backups.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listTenantBackups_(principal)});}
   if(action==='school.records.list'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:listTenantRecords_(principal,body.table,body.query||{})});}
