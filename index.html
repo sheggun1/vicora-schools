@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b35">
+  <meta name="description" content="VICORA School brings school administration, academics and communication into one clear workspace.">
+  <title>VICORA School — School operations, brought together</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#overview" aria-label="VICORA School home">
+        <span class="brand-mark">V</span>
+        <span class="brand-copy"><strong>VICORA</strong><small>SCHOOL</small></span>
+      </a>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">⌂</span>Overview</button>
+        <button class="nav-item" data-view="schools"><span class="nav-icon">▦</span>Schools</button>
+        <button class="nav-item" data-view="features"><span class="nav-icon">◇</span>Feature access</button>
+        <button class="nav-item" data-view="academics"><span class="nav-icon">▤</span>Academics</button>
+        <button class="nav-item" data-view="finance"><span class="nav-icon">₦</span>Finance</button>
+        <button class="nav-item" data-view="reports"><span class="nav-icon">▥</span>Reports</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card"><span class="help-icon">✦</span><strong>Built to grow with your school</strong><p>One connected workspace. Clear control at every level.</p></div>
+        <div class="profile"><span class="avatar">PA</span><span><strong>Platform workspace</strong><small>Preview mode</small></span><span class="profile-dots">•••</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <button class="mobile-menu" id="menuButton" aria-label="Open navigation">☰</button>
+        <div class="crumb"><span>VICORA School</span><b>/</b><strong id="crumbCurrent">Overview</strong></div>
+        <div class="top-actions"><span class="preview-pill"><i></i> Interface preview</span><button class="icon-button" aria-label="Notifications">♧</button><span class="top-avatar">PA</span></div>
+      </header>
+
+      <section class="page-content" id="view-overview">
+        <div class="welcome-row"><div><p class="eyebrow">PLATFORM WORKSPACE</p><h1>School operations,<br><em>brought together.</em></h1><p class="intro">A clearer way to manage schools, support learning and stay in control.</p></div><div class="welcome-orb"><span>V</span><i></i><b></b></div></div>
+        <div class="notice"><span class="notice-symbol">i</span><p><strong>Foundation preview</strong> — this is the first interface layer. Live accounts, school records and feature controls will be connected in later phases.</p></div>
+        <div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>Your platform overview</h2></div><span class="muted">Sample layout · no live data</span></div>
+        <div class="stat-grid">
+          <article class="stat-card"><div class="stat-top"><span>Registered schools</span><span class="stat-icon blue">▦</span></div><strong>—</strong><small>Awaiting platform connection</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Active subscriptions</span><span class="stat-icon green">↗</span></div><strong>—</strong><small>Subscription service not connected</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Available capabilities</span><span class="stat-icon violet">◇</span></div><strong>—</strong><small>Feature catalogue not connected</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Pending applications</span><span class="stat-icon amber">◷</span></div><strong>—</strong><small>Registration service not connected</small></article>
+        </div>
+        <div class="lower-grid">
+          <article class="panel feature-panel"><div class="panel-heading"><div><p class="eyebrow">PLATFORM CONTROL</p><h3>Designed around your decisions</h3></div><span class="panel-symbol">✳</span></div><p class="panel-copy">Give each school access to the capabilities it needs. Add new platform features over time without forcing every school into the same setup.</p><div class="feature-steps"><div><span>01</span><p><strong>Build a capability</strong><small>Only tested platform features enter the catalogue.</small></p></div><div><span>02</span><p><strong>Set plan access</strong><small>Choose which subscription plans include it.</small></p></div><div><span>03</span><p><strong>Assign per school</strong><small>Grant, limit or revoke access centrally.</small></p></div></div></article>
+          <article class="panel modules-panel"><div class="panel-heading"><div><p class="eyebrow">PRODUCT AREAS</p><h3>One platform, connected work</h3></div></div><div class="module-list"><div><span class="module-icon">♙</span><p><strong>People &amp; school structure</strong><small>Students, staff, classes and subjects</small></p><span class="module-status">Planned</span></div><div><span class="module-icon">▤</span><p><strong>Academics &amp; reports</strong><small>Assessments, results and report cards</small></p><span class="module-status">Planned</span></div><div><span class="module-icon">₦</span><p><strong>Fees &amp; finance</strong><small>Charges, payments and receipts</small></p><span class="module-status">Planned</span></div><div><span class="module-icon">♡</span><p><strong>Parents &amp; communication</strong><small>Parent access and school updates</small></p><span class="module-status">Planned</span></div></div></article>
+        </div>
+        <footer>© <span id="year"></span> Veehicee Telecommunications and Services <span>·</span> VICORA School</footer>
+      </section>
+
+      <section class="page-content alternate-view" id="view-schools" hidden><p class="eyebrow">TENANT MANAGEMENT</p><h1>Schools</h1><p class="intro">Each school will have its own protected records, storage and administrator access.</p><div class="empty-state"><span>▦</span><h2>School management is coming next</h2><p>School applications, approvals and tenant provisioning will be connected in a later phase.</p></div></section>
+      <section class="page-content alternate-view" id="view-features" hidden><p class="eyebrow">PLATFORM GOVERNANCE</p><h1>Feature access</h1><p class="intro">Control which supported capabilities are available to each school.</p><div class="empty-state"><span>◇</span><h2>Feature controls are planned</h2><p>The platform will distinguish built capabilities, plan entitlements and school-level assignments. All access will be enforced by the backend.</p></div></section>
+      <section class="page-content alternate-view" id="view-academics" hidden><p class="eyebrow">LEARNING &amp; PERFORMANCE</p><h1>Academics</h1><p class="intro">Configurable academic structures for Nursery, Primary, Secondary and combined schools.</p><div class="empty-state"><span>▤</span><h2>Academic workspace is planned</h2><p>Students, classes, subjects, assessments, results and reports will be developed in dedicated phases.</p></div></section>
+      <section class="page-content alternate-view" id="view-finance" hidden><p class="eyebrow">SCHOOL FINANCE</p><h1>Finance</h1><p class="intro">A clear view of school fees, charges, payments and receipts.</p><div class="empty-state"><span>₦</span><h2>Finance workspace is planned</h2><p>Financial records will be isolated within each school's own data boundary.</p></div></section>
+      <section class="page-content alternate-view" id="view-reports" hidden><p class="eyebrow">INSIGHTS</p><h1>Reports</h1><p class="intro">Useful operational and academic reporting, with school-level access controls.</p><div class="empty-state"><span>▥</span><h2>Reporting is planned</h2><p>Reports will be introduced after the underlying school data and permissions are in place.</p></div></section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
