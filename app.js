@@ -148,6 +148,7 @@ async function loadPlatform() {
     liveApplications = Array.isArray(applications) ? applications : [];
     renderOverview(audit);
     renderSchools();
+    renderApplications();
     renderFeatures();
     renderPlans();
     renderAudit(audit);
@@ -202,6 +203,31 @@ function renderSchools() {
     action.append(b);tr.append(action);body.append(tr);
   });
   if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No matching schools found in the live registry.";tr.append(td);body.append(tr);}
+}
+
+function renderApplications(){
+ const body=$("applicationRows");if(!body)return;body.replaceChildren();
+ liveApplications.forEach(a=>{
+  const tr=document.createElement("tr");
+  const school=document.createElement("td");school.textContent=a.requested_name||"School application";
+  const applicant=document.createElement("td");applicant.textContent=a.applicant_name||"—";
+  const contact=document.createElement("td");contact.textContent=(a.applicant_email||"")+" · "+(a.applicant_phone||"");
+  const status=document.createElement("td");status.textContent=a.review_status||"UNKNOWN";
+  const review=document.createElement("td");
+  if(String(a.review_status).toUpperCase()==="PENDING"){
+   const box=document.createElement("div");box.className="application-review";
+   const plan=document.createElement("select");plan.setAttribute("aria-label","Approval plan");
+   livePlans.filter(p=>String(p.status).toUpperCase()==="ACTIVE").forEach(p=>{const o=document.createElement("option");o.value=p.plan_id;o.textContent=p.name||p.plan_id;plan.append(o);});
+   const reason=document.createElement("input");reason.placeholder="Review note (required)";reason.maxLength=500;
+   const approve=document.createElement("button");approve.className="row-action";approve.textContent="Approve & provision";approve.disabled=!plan.options.length;
+   approve.onclick=async()=>{if(!reason.value.trim()){alert("Enter a review note.");return;}approve.disabled=true;try{const result=await api("platform.applications.review",{applicationId:a.application_id,decision:"APPROVE",planId:plan.value,reason:reason.value.trim()});const out=$("approvalResult");if(out){out.hidden=false;out.innerHTML="<strong>School approved and provisioned.</strong><p>Activation key (share securely with the school):</p><code>"+escapeHtml(result.activationKey||"No activation key returned")+"</code><p>School portal:</p><code>"+escapeHtml(result.portalUrl||"Portal URL not configured. Set VICORA_SCHOOL_FRONTEND_BASE_URL in Apps Script Script Properties.")+"</code><p>Portal URL may be empty until the static portal base URL is configured.</p>";}await loadPlatform();}catch(e){alert(e.message);approve.disabled=false;}};
+   const reject=document.createElement("button");reject.className="row-action";reject.textContent="Reject";reject.onclick=async()=>{if(!reason.value.trim()){alert("Enter a review note.");return;}reject.disabled=true;try{await api("platform.applications.review",{applicationId:a.application_id,decision:"REJECT",reason:reason.value.trim()});await loadPlatform();}catch(e){alert(e.message);reject.disabled=false;}};
+   box.append(plan,reason,approve,reject);review.append(box);
+  }else review.textContent="Reviewed";
+  tr.append(school,applicant,contact,status,review);body.append(tr);
+ });
+ if(!liveApplications.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No school applications yet.";tr.append(td);body.append(tr);}
+ const form=$("schoolApplicationForm");if(form&&!form.dataset.bound){form.dataset.bound="1";form.onsubmit=async e=>{e.preventDefault();const btn=$("submitApplication"),status=$("applicationStatus");btn.disabled=true;status.textContent="Submitting application…";try{const data=Object.fromEntries(new FormData(form));data.idempotencyKey=crypto.randomUUID().replace(/-/g,"");const result=await api("applications.submit",data,false);status.textContent="Application submitted: "+result.applicationId+" · "+result.reviewStatus;form.reset();await loadPlatform();}catch(err){status.textContent=err.message;}finally{btn.disabled=false;}};}
 }
 
 async function loadSchoolFeatures() {
@@ -265,7 +291,7 @@ function showView(name) {
   const active=document.querySelector(`.nav-item[data-view="${name}"]`);
   if(active&&$("crumbCurrent"))$("crumbCurrent").textContent=active.textContent.trim();
   $("sidebar")?.classList.remove("open");
-  if(name==="schools")renderSchools();
+  if(name==="schools"){renderSchools();renderApplications();}
   if(name==="features")renderFeatures();
   if(name==="plans")renderPlans();
 }
