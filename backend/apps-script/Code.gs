@@ -875,13 +875,14 @@ function provisionSchoolTenant_(schoolId,schoolName){
   db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');databaseId=db.getId();
   registrySheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(databaseId);
  }
- DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
+ // Tenant identity is verified before moving an existing spreadsheet into the school folder.
  /* Continue tenant schema initialization. */
  let first=db.getSheetByName('TenantInfo');
  if(!first){first=db.getSheets()[0];first.setName('TenantInfo');}
  if(first.getLastRow()===0)first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
  const tenantInfo=first.getDataRange().getValues(),identity={};tenantInfo.forEach(r=>{if(r.length>=2)identity[String(r[0])]=String(r[1]);});
  if(identity.school_id&&identity.school_id!==schoolId)throw appError_('TENANT_IDENTITY_MISMATCH','Tenant spreadsheet is registered to a different school.',409);
+ DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
  if(!identity.school_id)first.appendRow(['school_id',schoolId]);
  if(!identity.schema_version)first.appendRow(['schema_version',TENANT_SCHEMA_VERSION]);else{const vi=tenantInfo.findIndex(r=>String(r[0])==='schema_version');if(vi>=0)first.getRange(vi+1,2).setValue(TENANT_SCHEMA_VERSION);}
  Object.keys(TENANT_TABLES).forEach(name=>{
