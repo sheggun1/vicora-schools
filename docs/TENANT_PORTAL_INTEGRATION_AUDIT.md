@@ -25,15 +25,15 @@ The backend currently contains school applications/approval, tenant provisioning
 
 ## Important integration gap
 
-The release-preparation package created earlier is present in the working container, but it is not currently in this GitHub repository. The repository's current backend is 88.6 KB and still returns health status `scaffold`. The portal package backend patch adds frontend configuration, public portal configuration lookup, portal settings, tenant schema migration and improved readiness reporting. It has not been applied to the repository or deployed.
+The tenant portal and backend integration changes are now on branch `integrate-school-tenant-portal` and in PR #1. The branch changes the backend readiness health response, adds frontend configuration and public config lookup, tenant schema migration, school branding, a Free Pilot plan, application review UI, activation screen and static portal. It is not merged to `main` or deployed to the live Apps Script yet.
 
 Do not deploy the release-preparation package to the live Apps Script until the code is merged, reviewed and tested against a separate test registry.
 
 ## Integration sequence
 
 1. Apply the audited backend patch to the existing `backend/apps-script/Code.gs`, preserving the existing router and APIs.
-2. Add the tenant portal static files to the repository, keeping the same free static-hosting setup.
-3. Integrate the Platform Admin approval response with the school-specific portal URL and activation-key delivery.
+2. Deploy the static frontend to a free private-repository host (Cloudflare Pages Free is documented in README).
+3. Set the Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the deployed portal page.
 4. Ensure the backend, not the browser, resolves the tenant from the authenticated school-admin session.
 5. Verify schema migration and provisioning recovery for partial failures.
 6. Test on a disposable registry and test school: apply, approve, provision, redeem activation, sign in, read/write tenant records, check branding, cross-tenant denial, backup and restore.
