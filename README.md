@@ -80,4 +80,6 @@ Before provisioning/portal onboarding, run `setupRegistrySchema` in the standalo
 
 ### Free static portal hosting
 
-A GitHub Pages workflow is included. In repository Settings → Pages, choose **GitHub Actions** as the source. On merge to `main`, the workflow publishes only the static frontend files into the Pages artifact; it intentionally does not publish Apps Script source, registry IDs, docs or test files. The project Pages URL is expected to be `https://sheggun1.github.io/vicora-schools/`; set the Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to `https://sheggun1.github.io/vicora-schools/school.html` after Pages is enabled and verify that URL is live before provisioning real schools.
+This repository is private, and GitHub Pages on GitHub Free requires a public repository. Do not make this repository public merely to host the portal. Use a free static deployment on Vercel Hobby or another free host that supports private-repository deployment. Publish only the static frontend files: `index.html`, `styles.css`, `app.js`, `school.html`, `school-portal.css`, and `school-portal.js`. Never deploy the Apps Script source, registry IDs, tests, or documentation as website assets.
+
+After the static site is deployed, set Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the exact deployed URL ending in `/school.html`, then verify that the page is reachable before provisioning schools.
