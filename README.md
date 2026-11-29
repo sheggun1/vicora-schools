@@ -87,3 +87,14 @@ Use Cloudflare Pages Free with Git integration for this private repository. Clou
 - Root directory: `/`
 
 The build script copies only the six frontend files to `site/`, so backend source, registry IDs, tests and docs are not published. After deployment, set Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the deployed portal URL ending in `/school.html`, and verify that page is reachable before provisioning schools.
+
+### Recovering Platform Super Admin password (manual, one-time)
+
+If the existing Super Admin email is correct but the password is unavailable, use the Apps Script editor only (never the public frontend):
+
+1. In Script Properties, add `VICORA_SUPER_ADMIN_RESET_KEY` with a unique random secret of at least 32 characters and `VICORA_SUPER_ADMIN_RESET_PASSWORD` with the new password (14–256 characters). Do not send either value to anyone or commit them.
+2. Save the project and run `resetSuperAdminPassword` manually from the Apps Script editor. Authorize if prompted.
+3. The function keeps the existing Super Admin email, replaces the PBKDF2 hash and salt using the configured iteration count, records an audit event, and deletes both temporary reset properties after success.
+4. Deploy the updated Apps Script as a new Web App version (Manage deployments → Edit → New version). Then sign in with the existing email and the new password.
+
+The recovery function is not exposed through the API or frontend. If it errors, read the error message in the Apps Script execution log; do not paste secrets into chat.

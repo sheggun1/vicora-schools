@@ -145,6 +145,29 @@ function bootstrapSuperAdmin() {
  appendAudit_('SYSTEM_BOOTSTRAP','PLATFORM','super_admin','SUCCESS',{email:email});
  return {ok:true,message:'Initial Super Admin created. Temporary bootstrap properties were removed.'};
 }
+
+/** One-time, editor-only Super Admin password recovery.
+ * Set VICORA_SUPER_ADMIN_RESET_KEY (32+ chars) and
+ * VICORA_SUPER_ADMIN_RESET_PASSWORD (14+ chars) in Script Properties,
+ * then run this function manually from the Apps Script editor.
+ * The key and new password properties are deleted after successful reset.
+ */
+function resetSuperAdminPassword() {
+ const props=PropertiesService.getScriptProperties();
+ const resetKey=String(props.getProperty('VICORA_SUPER_ADMIN_RESET_KEY')||'');
+ const newPassword=String(props.getProperty('VICORA_SUPER_ADMIN_RESET_PASSWORD')||'');
+ if(resetKey.length<32)throw new Error('Set VICORA_SUPER_ADMIN_RESET_KEY to a unique secret of at least 32 characters.');
+ if(newPassword.length<14||newPassword.length>256)throw new Error('VICORA_SUPER_ADMIN_RESET_PASSWORD must be 14–256 characters.');
+ const email=String(props.getProperty('VICORA_SUPER_ADMIN_EMAIL')||'').trim().toLowerCase();
+ if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw new Error('Existing Super Admin email is missing or invalid; recovery will not alter it.');
+ const salt=randomToken_(),hash=pbkdf2_(newPassword,salt,AUTH_ITERATIONS);
+ props.setProperties({VICORA_SUPER_ADMIN_PASSWORD_HASH:hash,VICORA_SUPER_ADMIN_PASSWORD_SALT:salt,VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS:String(AUTH_ITERATIONS)});
+ props.deleteProperty('VICORA_SUPER_ADMIN_RESET_KEY');
+ props.deleteProperty('VICORA_SUPER_ADMIN_RESET_PASSWORD');
+ appendAudit_('SUPER_ADMIN_PASSWORD_RESET','PLATFORM','super_admin','SUCCESS',{email:email});
+ return {ok:true,message:'Super Admin password reset. Temporary reset properties were deleted.'};
+}
+
 function authenticateSuperAdmin_(email,password) {
  const normalized=String(email||'').trim().toLowerCase(),attemptRow=enforceLoginRateLimit_(normalized);
  const props=PropertiesService.getScriptProperties(),expectedEmail=props.getProperty('VICORA_SUPER_ADMIN_EMAIL')||'';
