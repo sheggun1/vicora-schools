@@ -188,12 +188,13 @@ function renderSchools() {
   rows.forEach(s => {
     const tr=document.createElement("tr");
     const name=s.display_name||s.legal_name||"Unnamed school";
-    const values=[name,s.school_id||"—",s.school_type||"—",s.status||"UNKNOWN","—"];
+    const values=[name,s.school_id||"—",s.school_type||"—",s.status||"UNKNOWN",s.frontend_url||""];
     values.forEach((v,i)=>{
       const td=document.createElement("td");
       if(i===0){td.className="school-cell";td.textContent=v;}
       else if(i===1){td.className="mono";td.textContent=v;}
       else if(i===3){const p=document.createElement("span");p.className="status-pill "+String(v).toLowerCase();p.textContent=v;td.append(p);}
+      else if(i===4){if(v){const a=document.createElement("a");a.href=String(v);a.target="_blank";a.rel="noopener";a.textContent="Open portal";td.append(a);}else td.textContent="Portal URL not configured";}
       else td.textContent=v;
       tr.append(td);
     });
