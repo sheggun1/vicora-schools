@@ -13,7 +13,7 @@ test('school registry has tenant portal configuration columns',()=>{assert.ok(co
 test('school tenant has settings table',()=>{assert.ok(context.testApi.TENANT_TABLES.SchoolSettings);});
 test('public config route is implemented',()=>{assert.match(src,/action==='school\.frontend\.config'/);assert.match(src,/function getPublicSchoolFrontendConfig_\(/);});
 test('branding update is school-admin authenticated',()=>{assert.match(src,/action==='school\.frontend\.settings\.update'\)\{requireSchoolAdmin_\(principal\)/);});
-test('provisioning validates tenant identity and migrates columns',()=>{assert.match(src,/TENANT_IDENTITY_MISMATCH/);assert.match(src,/const missing=TENANT_TABLES\[name\]\.filter/);});
+test('provisioning validates tenant identity and migrates columns',()=>{assert.match(src,/TENANT_IDENTITY_MISMATCH/);assert.match(src,/missing=TENANT_TABLES\[name\]\.filter/);});
 test('approval returns portal URL and slug',()=>{assert.match(src,/portalUrl:provisioningResult\.frontendUrl/);assert.match(src,/portalSlug:provisioningResult\.frontendSlug/);});
 test('setup seeds a Free Pilot plan',()=>{assert.match(src,/seedFreePilotPlan_\(\);/);assert.match(src,/function seedFreePilotPlan_\(/);});
 test('feature entitlement allows a supported active plan',()=>{const p={userId:'u',schoolId:'s',sessionValidated:true},f={implementation_status:'AVAILABLE',platform_enabled:true},sub={status:'ACTIVE'};assert.equal(context.testApi.evaluateFeatureAccess_(p,f,sub,true,null,new Date()).allowed,true);});
