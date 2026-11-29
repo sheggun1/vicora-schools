@@ -63,7 +63,18 @@ function setupRegistrySchema(){
  });
  PropertiesService.getScriptProperties().setProperty('VICORA_REGISTRY_SCHEMA_VERSION',REGISTRY_SCHEMA_VERSION);
  seedDefaultFeatureCatalogue_();
+ seedFreePilotPlan_();
  return {ok:true,schemaVersion:REGISTRY_SCHEMA_VERSION,tables:Object.keys(REGISTRY_TABLES)};
+}
+function seedFreePilotPlan_(){
+ const ss=getRegistrySpreadsheet_(),plans=ss.getSheetByName('Plans'),pv=plans.getDataRange().getValues(),ph=pv[0].map(String),planId='plan_free_pilot',now=new Date().toISOString();
+ const record={plan_id:planId,name:'Free Pilot',description:'Free starter plan for VICORA school onboarding.',status:'ACTIVE',billing_period:'FREE',limits_json:JSON.stringify({students:500}),created_at:now,updated_at:now};
+ if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId))plans.appendRow(ph.map(k=>record[k]===undefined?'':record[k]));
+ const catalogue=ss.getSheetByName('FeatureCatalogue'),cv=catalogue.getDataRange().getValues(),ch=cv[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
+ for(let i=1;i<cv.length;i++){const id=String(cv[i][ch.indexOf('feature_id')]||'');if(!id)continue;const status=String(cv[i][ch.indexOf('implementation_status')]||'');
+  if(status==='PLANNED'){catalogue.getRange(i+1,ch.indexOf('implementation_status')+1).setValue('AVAILABLE');catalogue.getRange(i+1,ch.indexOf('platform_enabled')+1).setValue(true);}
+  if(!ev.slice(1).some(r=>String(r[eh.indexOf('plan_id')])===planId&&String(r[eh.indexOf('feature_id')])===id)){const entRecord={plan_id:planId,feature_id:id,included:true,limits_json:'{}'};ent.appendRow(eh.map(k=>entRecord[k]===undefined?'':entRecord[k]));}
+ }
 }
 function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_CONFIG.registrySpreadsheetId;}
 function getRegistrySpreadsheet_(){return SpreadsheetApp.openById(getRegistrySpreadsheetId_());}
@@ -298,6 +309,7 @@ function reviewSchoolApplication_(principal,input) {
     let schoolId='';
     let rawActivationKey='';
     let provisioningStatus='NOT_STARTED';
+    let provisioningResult={};
     if(decision==='APPROVE') {
       const planId=requireText_(input.planId,'plan ID',100);
       const planSheet=ss.getSheetByName('Plans');
@@ -321,7 +333,8 @@ function reviewSchoolApplication_(principal,input) {
       const resultSchoolCol=ah.indexOf('resulting_school_id'),approvedPlanCol=ah.indexOf('approved_plan_id');
       if(resultSchoolCol>=0)appSheet.getRange(rowIndex+1,resultSchoolCol+1).setValue(schoolId);
       if(approvedPlanCol>=0)appSheet.getRange(rowIndex+1,approvedPlanCol+1).setValue(planId);
-      provisioningStatus=provisionSchoolTenant_(schoolId,String(school.display_name)).status;
+      provisioningResult=provisionSchoolTenant_(schoolId,String(school.display_name));
+      provisioningStatus=provisioningResult.status;
       const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
       const subSheet=ss.getSheetByName('Subscriptions');
       const suh=subSheet.getRange(1,1,1,subSheet.getLastColumn()).getValues()[0].map(String);
@@ -341,7 +354,7 @@ function reviewSchoolApplication_(principal,input) {
     appendAudit_(decision==='APPROVE'?'SCHOOL_APPLICATION_APPROVED':'SCHOOL_APPLICATION_REJECTED','APPLICATION',applicationId,'SUCCESS',
       {schoolId:schoolId,planId:decision==='APPROVE'?String(input.planId):'',reason:reason});
     return decision==='APPROVE'
-      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:provisioningStatus}
+      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:provisioningStatus,portalUrl:provisioningResult.frontendUrl||'',portalSlug:provisioningResult.frontendSlug||''}
       : {applicationId:applicationId,status:'REJECTED'};
   } finally { lock.releaseLock(); }
 }
