@@ -77,3 +77,7 @@ The shared school portal is available from `school.html` and uses the school slu
 Before provisioning/portal onboarding, run `setupRegistrySchema` in the standalone Apps Script project. It additively extends the registry schema and seeds a Free Pilot plan and supported feature entitlements. Configure Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the full static-host URL for `school.html` (for example, the GitHub Pages URL ending in `/school.html`). This property is used to generate each school-specific portal link.
 
 **Deployment caution:** this integration branch has not yet been live-tested in Apps Script. Use a separate test registry and test school first. Confirm the portal URL setting, approval/provisioning, activation redemption, tenant isolation, backups and restore before merging/deploying to production.
+
+### Free static portal hosting
+
+A GitHub Pages workflow is included. In repository Settings → Pages, choose **GitHub Actions** as the source. On merge to `main`, the workflow publishes only the static frontend files into the Pages artifact; it intentionally does not publish Apps Script source, registry IDs, docs or test files. The project Pages URL is expected to be `https://sheggun1.github.io/vicora-schools/`; set the Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to `https://sheggun1.github.io/vicora-schools/school.html` after Pages is enabled and verify that URL is live before provisioning real schools.
