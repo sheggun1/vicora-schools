@@ -1,0 +1,25 @@
+name: VICORA Schools syntax check
+on:
+  push:
+    branches:
+      - integrate-school-tenant-portal
+  pull_request:
+    branches:
+      - main
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check app.js
+          node --check school-portal.js
+          node --test tests/backend-static.test.js
+      - name: Check Apps Script source syntax
+        run: |
+          cp backend/apps-script/Code.gs /tmp/Code.gs.js
+          node --check /tmp/Code.gs.js

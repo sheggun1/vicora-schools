@@ -16,9 +16,9 @@ const VICORA_CONFIG = Object.freeze({
 });
 
 /* ==================== Registry.gs ==================== */
-const REGISTRY_SCHEMA_VERSION='5';
+const REGISTRY_SCHEMA_VERSION='6';
 const REGISTRY_TABLES={
- Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at'],
+ Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
  SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
  SchoolAdministrators:['administrator_id','school_id','user_id','role','status','created_at','name','email','password_salt','password_hash','password_iterations','updated_at','last_login_at'],
  Plans:['plan_id','name','description','status','billing_period','limits_json','created_at','updated_at'],
@@ -63,7 +63,18 @@ function setupRegistrySchema(){
  });
  PropertiesService.getScriptProperties().setProperty('VICORA_REGISTRY_SCHEMA_VERSION',REGISTRY_SCHEMA_VERSION);
  seedDefaultFeatureCatalogue_();
+ seedFreePilotPlan_();
  return {ok:true,schemaVersion:REGISTRY_SCHEMA_VERSION,tables:Object.keys(REGISTRY_TABLES)};
+}
+function seedFreePilotPlan_(){
+ const ss=getRegistrySpreadsheet_(),plans=ss.getSheetByName('Plans'),pv=plans.getDataRange().getValues(),ph=pv[0].map(String),planId='plan_free_pilot',now=new Date().toISOString();
+ const record={plan_id:planId,name:'Free Pilot',description:'Free starter plan for VICORA school onboarding.',status:'ACTIVE',billing_period:'FREE',limits_json:JSON.stringify({students:500}),created_at:now,updated_at:now};
+ if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId))plans.appendRow(ph.map(k=>record[k]===undefined?'':record[k]));
+ const catalogue=ss.getSheetByName('FeatureCatalogue'),cv=catalogue.getDataRange().getValues(),ch=cv[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
+ for(let i=1;i<cv.length;i++){const id=String(cv[i][ch.indexOf('feature_id')]||'');if(!id)continue;const status=String(cv[i][ch.indexOf('implementation_status')]||'');
+  if(status==='PLANNED'){catalogue.getRange(i+1,ch.indexOf('implementation_status')+1).setValue('AVAILABLE');catalogue.getRange(i+1,ch.indexOf('platform_enabled')+1).setValue(true);}
+  if(!ev.slice(1).some(r=>String(r[eh.indexOf('plan_id')])===planId&&String(r[eh.indexOf('feature_id')])===id)){const entRecord={plan_id:planId,feature_id:id,included:true,limits_json:'{}'};ent.appendRow(eh.map(k=>entRecord[k]===undefined?'':entRecord[k]));}
+ }
 }
 function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_CONFIG.registrySpreadsheetId;}
 function getRegistrySpreadsheet_(){return SpreadsheetApp.openById(getRegistrySpreadsheetId_());}
@@ -298,6 +309,7 @@ function reviewSchoolApplication_(principal,input) {
     let schoolId='';
     let rawActivationKey='';
     let provisioningStatus='NOT_STARTED';
+    let provisioningResult={};
     if(decision==='APPROVE') {
       const planId=requireText_(input.planId,'plan ID',100);
       const planSheet=ss.getSheetByName('Plans');
@@ -321,7 +333,8 @@ function reviewSchoolApplication_(principal,input) {
       const resultSchoolCol=ah.indexOf('resulting_school_id'),approvedPlanCol=ah.indexOf('approved_plan_id');
       if(resultSchoolCol>=0)appSheet.getRange(rowIndex+1,resultSchoolCol+1).setValue(schoolId);
       if(approvedPlanCol>=0)appSheet.getRange(rowIndex+1,approvedPlanCol+1).setValue(planId);
-      provisioningStatus=provisionSchoolTenant_(schoolId,String(school.display_name)).status;
+      provisioningResult=provisionSchoolTenant_(schoolId,String(school.display_name));
+      provisioningStatus=provisioningResult.status;
       const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
       const subSheet=ss.getSheetByName('Subscriptions');
       const suh=subSheet.getRange(1,1,1,subSheet.getLastColumn()).getValues()[0].map(String);
@@ -341,7 +354,7 @@ function reviewSchoolApplication_(principal,input) {
     appendAudit_(decision==='APPROVE'?'SCHOOL_APPLICATION_APPROVED':'SCHOOL_APPLICATION_REJECTED','APPLICATION',applicationId,'SUCCESS',
       {schoolId:schoolId,planId:decision==='APPROVE'?String(input.planId):'',reason:reason});
     return decision==='APPROVE'
-      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:provisioningStatus}
+      ? {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawActivationKey,activationKeyExpiresAt:new Date(Date.now()+ACTIVATION_KEY_HOURS*3600000).toISOString(),provisioning:provisioningStatus,portalUrl:provisioningResult.frontendUrl||'',portalSlug:provisioningResult.frontendSlug||''}
       : {applicationId:applicationId,status:'REJECTED'};
   } finally { lock.releaseLock(); }
 }
@@ -793,7 +806,7 @@ const VICORA_API_VERSION='0.4.0';
  * Each approved school receives a separate operational spreadsheet and Drive folder.
  * The central registry stores only opaque resource IDs. School users never choose tenant IDs.
  */
-const TENANT_SCHEMA_VERSION='1';
+const TENANT_SCHEMA_VERSION='2';
 const TENANT_TABLES={
  Students:['record_id','admission_number','first_name','middle_name','last_name','gender','date_of_birth','class_id','arm','admission_date','status','parent_name','parent_email','parent_phone','address','notes','created_at','updated_at','deleted_at'],
  Staff:['record_id','staff_number','first_name','middle_name','last_name','email','phone','department','job_title','employment_type','qualification','date_employed','status','address','created_at','updated_at','deleted_at'],
@@ -851,6 +864,7 @@ function provisionSchoolTenant_(schoolId,schoolName){
  const rowIndex=values.findIndex((r,i)=>i>0&&String(r[headers.indexOf('school_id')])===schoolId);
  if(rowIndex<1)throw appError_('NOT_FOUND','School registry row not found.',404);
  let folderId=String(school.storage_root_ref||''),databaseId=String(school.operational_database_ref||'');
+ const folderWasExisting=!!folderId,databaseWasExisting=!!databaseId;
  if(!folderId){
   const folder=DriveApp.createFolder('VICORA - '+safeName+' ('+schoolId+')');folderId=folder.getId();
   registrySheet.getRange(rowIndex+1,headers.indexOf('storage_root_ref')+1).setValue(folderId);
@@ -861,18 +875,25 @@ function provisionSchoolTenant_(schoolId,schoolName){
   db=SpreadsheetApp.create('VICORA Data - '+safeName+' ('+schoolId+')');databaseId=db.getId();
   registrySheet.getRange(rowIndex+1,headers.indexOf('operational_database_ref')+1).setValue(databaseId);
  }
- DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
+ // Tenant identity is verified before moving an existing spreadsheet into the school folder.
  /* Continue tenant schema initialization. */
  let first=db.getSheetByName('TenantInfo');
  if(!first){first=db.getSheets()[0];first.setName('TenantInfo');}
  if(first.getLastRow()===0)first.getRange(1,1,4,2).setValues([['school_id',schoolId],['schema_version',TENANT_SCHEMA_VERSION],['created_at',new Date().toISOString()],['product','VICORA School']]);
+ const tenantInfo=first.getDataRange().getValues(),identity={};tenantInfo.forEach(r=>{if(r.length>=2)identity[String(r[0])]=String(r[1]);});
+ if(identity.school_id&&identity.school_id!==schoolId)throw appError_('TENANT_IDENTITY_MISMATCH','Tenant spreadsheet is registered to a different school.',409);
+ DriveApp.getFileById(databaseId).moveTo(DriveApp.getFolderById(folderId));
+ if(!identity.school_id)first.appendRow(['school_id',schoolId]);
+ if(!identity.schema_version)first.appendRow(['schema_version',TENANT_SCHEMA_VERSION]);else{const vi=tenantInfo.findIndex(r=>String(r[0])==='schema_version');if(vi>=0)first.getRange(vi+1,2).setValue(TENANT_SCHEMA_VERSION);}
  Object.keys(TENANT_TABLES).forEach(name=>{
   let sh=db.getSheetByName(name);if(!sh)sh=db.insertSheet(name);
   if(sh.getLastRow()===0){sh.getRange(1,1,1,TENANT_TABLES[name].length).setValues([TENANT_TABLES[name]]);sh.setFrozenRows(1);}
+  else{const current=sh.getRange(1,1,1,Math.max(1,sh.getLastColumn())).getValues()[0].map(x=>String(x||'').trim()),missing=TENANT_TABLES[name].filter(k=>current.indexOf(k)<0);if(missing.length)sh.getRange(1,current.length+1,1,missing.length).setValues([missing]);}
  });
  registrySheet.getRange(rowIndex+1,headers.indexOf('updated_at')+1).setValue(new Date().toISOString());
- appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:!!databaseId,storageCreated:!!folderId});
- return {status:'PROVISIONED',databaseReady:true,storageReady:true};
+ const frontend=ensureSchoolFrontendConfig_(schoolId,safeName);
+ appendAudit_('SCHOOL_TENANT_PROVISIONED','SCHOOL',schoolId,'SUCCESS',{databaseCreated:!databaseWasExisting,storageCreated:!folderWasExisting});
+ return {status:'PROVISIONED',databaseReady:true,storageReady:true,frontendUrl:frontend.frontendUrl,frontendSlug:frontend.slug,databaseCreated:!databaseWasExisting,storageCreated:!folderWasExisting};
 }
 function provisionSchoolTenantForAdmin_(schoolId){
  const id=requireText_(schoolId,'school ID',100),school=readSchool_(getRegistrySpreadsheet_(),id);
@@ -1031,10 +1052,40 @@ function getTenantOverview_(principal){
  return out;
 }
 
+/* School-specific static portal configuration helpers. */
+function schoolFrontendSlug_(name,schoolId){const base=String(name||'school').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'school';return base+'-'+String(schoolId||'').replace(/^sch_/,'').slice(0,8).toLowerCase();}
+function buildSchoolFrontendUrl_(slug){let base=String(PropertiesService.getScriptProperties().getProperty('VICORA_SCHOOL_FRONTEND_BASE_URL')||'').trim();if(base.endsWith('/'))base=base.slice(0,-1);return base&&slug?base+'?school='+encodeURIComponent(slug):'';}
+function ensureSchoolFrontendConfig_(schoolId,schoolName){
+ const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===String(schoolId));if(pos<1)throw appError_('NOT_FOUND','School not found for portal config.',404);
+ const si=h.indexOf('frontend_slug'),ui=h.indexOf('frontend_url'),ci=h.indexOf('frontend_config_json');if([si,ui,ci].some(i=>i<0))throw appError_('SCHEMA_NOT_READY','Run setupRegistrySchema to add portal fields.',409);
+ const row=v[pos],slug=String(row[si]||schoolFrontendSlug_(schoolName||row[h.indexOf('display_name')],schoolId));let cfg={};try{cfg=JSON.parse(String(row[ci]||'{}'));}catch(_){}
+ cfg=Object.assign({schoolId:String(schoolId),slug:slug,schoolName:String(schoolName||row[h.indexOf('display_name')]||row[h.indexOf('legal_name')]||''),logoUrl:'',primaryColor:'#1E3A8A',accentColor:'#F59E0B',portalTitle:'School Portal'},cfg);
+ const url=buildSchoolFrontendUrl_(slug)||String(row[ui]||cfg.frontendUrl||'');cfg.frontendUrl=url;
+ sh.getRange(pos+1,si+1).setValue(slug);sh.getRange(pos+1,ui+1).setValue(url);sh.getRange(pos+1,ci+1).setValue(JSON.stringify(cfg));return {slug:slug,frontendUrl:url,config:cfg};
+}
+function getPublicSchoolFrontendConfig_(slug){
+ const safe=requireText_(slug,'school portal slug',100),ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('frontend_slug')])===safe);
+ if(pos<1)throw appError_('NOT_FOUND','School portal link not found.',404);const row=v[pos];const schoolStatus=String(row[h.indexOf('status')]);if(['ACTIVE','ACTIVATION_PENDING'].indexOf(schoolStatus)<0)throw appError_('SCHOOL_INACTIVE','School portal is not active.',403);
+ let cfg={};try{cfg=JSON.parse(String(row[h.indexOf('frontend_config_json')]||'{}'));}catch(_){}
+ return {schoolId:String(row[h.indexOf('school_id')]),slug:safe,schoolName:String(row[h.indexOf('display_name')]||row[h.indexOf('legal_name')]||''),schoolType:String(row[h.indexOf('school_type')]||''),status:schoolStatus,logoUrl:String(cfg.logoUrl||''),primaryColor:String(cfg.primaryColor||'#1E3A8A'),accentColor:String(cfg.accentColor||'#F59E0B'),portalTitle:String(cfg.portalTitle||'School Portal'),frontendUrl:String(row[h.indexOf('frontend_url')]||'')};
+}
+function updateSchoolFrontendConfig_(principal,input){
+ requireSchoolAdmin_(principal);const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===String(principal.schoolId));if(pos<1)throw appError_('NOT_FOUND','School not found.',404);
+ const current=ensureSchoolFrontendConfig_(principal.schoolId,String(v[pos][h.indexOf('display_name')]||v[pos][h.indexOf('legal_name')]||'')),cfg=current.config;
+ const title=String(input.portalTitle||cfg.portalTitle||'School Portal').trim().slice(0,80),logo=String(input.logoUrl||'').trim();if(logo&&(logo.indexOf('https://')!==0||logo.length>1000))throw appError_('VALIDATION_ERROR','Logo URL must be HTTPS and under 1000 characters.',422);
+ const color=(x,f)=>/^#[0-9A-Fa-f]{6}$/.test(String(x||''))?String(x):f;cfg.portalTitle=title;cfg.logoUrl=logo;cfg.primaryColor=color(input.primaryColor,cfg.primaryColor);cfg.accentColor=color(input.accentColor,cfg.accentColor);cfg.updatedAt=new Date().toISOString();
+ sh.getRange(pos+1,h.indexOf('frontend_config_json')+1).setValue(JSON.stringify(cfg));appendAudit_('SCHOOL_PORTAL_BRANDING_UPDATED','SCHOOL',principal.schoolId,'SUCCESS',{portalTitle:title},principal);return {portalTitle:title,logoUrl:logo,primaryColor:cfg.primaryColor,accentColor:cfg.accentColor,frontendUrl:current.frontendUrl,updatedAt:cfg.updatedAt};
+}
+
 function doGet(e){
- const action=String((e&&e.parameter&&e.parameter.action)||'health');
- if(action!=='health')return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
- return jsonResponse_(200,{ok:true,service:'VICORA School Platform Registry API',version:VICORA_API_VERSION,status:'scaffold',timestamp:new Date().toISOString()});
+ const p=(e&&e.parameter)||{},action=String(p.action||'health');
+ try{
+  if(action==='school.frontend.config')return jsonResponse_(200,{ok:true,data:getPublicSchoolFrontendConfig_(p.school||p.slug||'')});
+  if(action!=='health')return jsonResponse_(404,{ok:false,error:'NOT_FOUND'});
+  const ss=getRegistrySpreadsheet_(),missing=Object.keys(REGISTRY_TABLES).filter(n=>!ss.getSheetByName(n)),version=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SCHEMA_VERSION')||'';
+  const status=missing.length?'needs_setup':version===REGISTRY_SCHEMA_VERSION?'ready':'needs_setup';
+  return jsonResponse_(200,{ok:status==='ready',service:'VICORA School Platform Registry API',version:VICORA_API_VERSION,status:status,missingSheets:missing,timestamp:new Date().toISOString()});
+ }catch(err){return jsonResponse_(200,{ok:false,service:'VICORA School Platform Registry API',version:VICORA_API_VERSION,status:'unavailable',message:err.message,timestamp:new Date().toISOString()});}
 }
 function doPost(e){
  let body;try{body=JSON.parse((e&&e.postData&&e.postData.contents)||'{}');}
@@ -1053,6 +1104,7 @@ function doPost(e){
   if(action==='auth.me')return jsonResponse_(200,{ok:true,data:{role:principal.role,userId:principal.userId,schoolId:principal.schoolId||null}});
   if(action==='auth.logout')return jsonResponse_(200,{ok:true,data:revokeSession_(principal,body.sessionToken)});
   if(action==='school.context'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getSchoolContext_(principal)});}
+  if(action==='school.frontend.settings.update'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:updateSchoolFrontendConfig_(principal,body)});}
   if(action==='school.overview'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantOverview_(principal)});}
   if(action==='school.reports.summary'){requireSchoolAdmin_(principal);return jsonResponse_(200,{ok:true,data:getTenantReportSummary_(principal)});}
   if(action==='school.backups.create'){requireSchoolAdmin_(principal);return jsonResponse_(201,{ok:true,data:createTenantBackup_(principal)});}
