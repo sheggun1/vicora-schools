@@ -80,6 +80,6 @@ Before provisioning/portal onboarding, run `setupRegistrySchema` in the standalo
 
 ### Free static portal hosting
 
-This repository is private, and GitHub Pages on GitHub Free requires a public repository. Do not make this repository public merely to host the portal. Use a free static deployment on Vercel Hobby or another free host that supports private-repository deployment. Publish only the static frontend files: `index.html`, `styles.css`, `app.js`, `school.html`, `school-portal.css`, and `school-portal.js`. Never deploy the Apps Script source, registry IDs, tests, or documentation as website assets.
+Use Cloudflare Pages Free with Git integration for this private repository. Cloudflare Pages supports private GitHub repositories and automatic deployment from Git branches. Publish only the static frontend files: `index.html`, `styles.css`, `app.js`, `school.html`, `school-portal.css`, and `school-portal.js`. Configure the build output directory to a static folder containing those six files, or use a root static build with the build output directory set to the project root only after confirming that no backend source files are exposed. Never publish Apps Script source, registry IDs, tests, or documentation as website assets.
 
-After the static site is deployed, set Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the exact deployed URL ending in `/school.html`, then verify that the page is reachable before provisioning schools.
+After the site is deployed, set Apps Script Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the exact deployed portal URL ending in `/school.html`, then verify the page is reachable before provisioning schools.
