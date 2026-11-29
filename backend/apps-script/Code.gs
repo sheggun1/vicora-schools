@@ -16,7 +16,7 @@ const VICORA_CONFIG = Object.freeze({
 });
 
 /* ==================== Registry.gs ==================== */
-const REGISTRY_SCHEMA_VERSION='5';
+const REGISTRY_SCHEMA_VERSION='6';
 const REGISTRY_TABLES={
  Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
  SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
@@ -806,7 +806,7 @@ const VICORA_API_VERSION='0.4.0';
  * Each approved school receives a separate operational spreadsheet and Drive folder.
  * The central registry stores only opaque resource IDs. School users never choose tenant IDs.
  */
-const TENANT_SCHEMA_VERSION='1';
+const TENANT_SCHEMA_VERSION='2';
 const TENANT_TABLES={
  Students:['record_id','admission_number','first_name','middle_name','last_name','gender','date_of_birth','class_id','arm','admission_date','status','parent_name','parent_email','parent_phone','address','notes','created_at','updated_at','deleted_at'],
  Staff:['record_id','staff_number','first_name','middle_name','last_name','email','phone','department','job_title','employment_type','qualification','date_employed','status','address','created_at','updated_at','deleted_at'],
@@ -883,7 +883,7 @@ function provisionSchoolTenant_(schoolId,schoolName){
  const tenantInfo=first.getDataRange().getValues(),identity={};tenantInfo.forEach(r=>{if(r.length>=2)identity[String(r[0])]=String(r[1]);});
  if(identity.school_id&&identity.school_id!==schoolId)throw appError_('TENANT_IDENTITY_MISMATCH','Tenant spreadsheet is registered to a different school.',409);
  if(!identity.school_id)first.appendRow(['school_id',schoolId]);
- if(!identity.schema_version)first.appendRow(['schema_version',TENANT_SCHEMA_VERSION]);
+ if(!identity.schema_version)first.appendRow(['schema_version',TENANT_SCHEMA_VERSION]);else{const vi=tenantInfo.findIndex(r=>String(r[0])==='schema_version');if(vi>=0)first.getRange(vi+1,2).setValue(TENANT_SCHEMA_VERSION);}
  Object.keys(TENANT_TABLES).forEach(name=>{
   let sh=db.getSheetByName(name);if(!sh)sh=db.insertSheet(name);
   if(sh.getLastRow()===0){sh.getRange(1,1,1,TENANT_TABLES[name].length).setValues([TENANT_TABLES[name]]);sh.setFrozenRows(1);}
@@ -1053,7 +1053,7 @@ function getTenantOverview_(principal){
 
 /* School-specific static portal configuration helpers. */
 function schoolFrontendSlug_(name,schoolId){const base=String(name||'school').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'school';return base+'-'+String(schoolId||'').replace(/^sch_/,'').slice(0,8).toLowerCase();}
-function buildSchoolFrontendUrl_(slug){const base=String(PropertiesService.getScriptProperties().getProperty('VICORA_SCHOOL_FRONTEND_BASE_URL')||'').trim().replace(/\\/$/,'');return base&&slug?base+'?school='+encodeURIComponent(slug):'';}
+function buildSchoolFrontendUrl_(slug){let base=String(PropertiesService.getScriptProperties().getProperty('VICORA_SCHOOL_FRONTEND_BASE_URL')||'').trim();if(base.endsWith('/'))base=base.slice(0,-1);return base&&slug?base+'?school='+encodeURIComponent(slug):'';}
 function ensureSchoolFrontendConfig_(schoolId,schoolName){
  const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===String(schoolId));if(pos<1)throw appError_('NOT_FOUND','School not found for portal config.',404);
  const si=h.indexOf('frontend_slug'),ui=h.indexOf('frontend_url'),ci=h.indexOf('frontend_config_json');if([si,ui,ci].some(i=>i<0))throw appError_('SCHEMA_NOT_READY','Run setupRegistrySchema to add portal fields.',409);
