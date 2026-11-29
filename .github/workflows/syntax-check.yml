@@ -18,6 +18,7 @@ jobs:
         run: |
           node --check app.js
           node --check school-portal.js
+          node --test tests/backend-static.test.js
       - name: Check Apps Script source syntax
         run: |
           cp backend/apps-script/Code.gs /tmp/Code.gs.js
