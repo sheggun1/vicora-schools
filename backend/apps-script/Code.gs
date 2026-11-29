@@ -1064,9 +1064,9 @@ function ensureSchoolFrontendConfig_(schoolId,schoolName){
 }
 function getPublicSchoolFrontendConfig_(slug){
  const safe=requireText_(slug,'school portal slug',100),ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('frontend_slug')])===safe);
- if(pos<1)throw appError_('NOT_FOUND','School portal link not found.',404);const row=v[pos];if(String(row[h.indexOf('status')])!=='ACTIVE')throw appError_('SCHOOL_INACTIVE','School portal is not active.',403);
+ if(pos<1)throw appError_('NOT_FOUND','School portal link not found.',404);const row=v[pos];const schoolStatus=String(row[h.indexOf('status')]);if(['ACTIVE','ACTIVATION_PENDING'].indexOf(schoolStatus)<0)throw appError_('SCHOOL_INACTIVE','School portal is not active.',403);
  let cfg={};try{cfg=JSON.parse(String(row[h.indexOf('frontend_config_json')]||'{}'));}catch(_){}
- return {schoolId:String(row[h.indexOf('school_id')]),slug:safe,schoolName:String(row[h.indexOf('display_name')]||row[h.indexOf('legal_name')]||''),schoolType:String(row[h.indexOf('school_type')]||''),logoUrl:String(cfg.logoUrl||''),primaryColor:String(cfg.primaryColor||'#1E3A8A'),accentColor:String(cfg.accentColor||'#F59E0B'),portalTitle:String(cfg.portalTitle||'School Portal'),frontendUrl:String(row[h.indexOf('frontend_url')]||'')};
+ return {schoolId:String(row[h.indexOf('school_id')]),slug:safe,schoolName:String(row[h.indexOf('display_name')]||row[h.indexOf('legal_name')]||''),schoolType:String(row[h.indexOf('school_type')]||''),status:schoolStatus,logoUrl:String(cfg.logoUrl||''),primaryColor:String(cfg.primaryColor||'#1E3A8A'),accentColor:String(cfg.accentColor||'#F59E0B'),portalTitle:String(cfg.portalTitle||'School Portal'),frontendUrl:String(row[h.indexOf('frontend_url')]||'')};
 }
 function updateSchoolFrontendConfig_(principal,input){
  requireSchoolAdmin_(principal);const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===String(principal.schoolId));if(pos<1)throw appError_('NOT_FOUND','School not found.',404);
