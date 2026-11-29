@@ -67,3 +67,13 @@ The static frontend now calls the standalone VICORA School Apps Script web app d
 The API endpoint configured for the current frontend is the deployment URL supplied for this connection. If that deployment does not yet contain the latest backend source, create a new version under Apps Script > Deploy > Manage deployments > Edit > New version, then update `VICORA_API_URL` in `app.js` only if the deployment URL itself changes.
 
 This is an initial live connection of the Platform Super Admin console, not a completed school-user frontend. Teacher, student and parent portals, school-specific screens, registration form completion, and specialized academic/finance workflows remain separate frontend milestones.
+
+## School onboarding and tenant portal
+
+The Platform Admin's **School registry** view includes an application form and application-review table. A Super Admin can submit a school application, choose the Free Pilot plan, approve/reject it, and view the activation key plus generated portal URL after approval. Approval provisions a separate tenant spreadsheet and Drive folder.
+
+The shared school portal is available from `school.html` and uses the school slug in the query string. Portal data access is bound to the authenticated School Admin session; the browser does not choose a tenant spreadsheet ID.
+
+Before provisioning/portal onboarding, run `setupRegistrySchema` in the standalone Apps Script project. It additively extends the registry schema and seeds a Free Pilot plan and supported feature entitlements. Configure Script Property `VICORA_SCHOOL_FRONTEND_BASE_URL` to the full static-host URL for `school.html` (for example, the GitHub Pages URL ending in `/school.html`). This property is used to generate each school-specific portal link.
+
+**Deployment caution:** this integration branch has not yet been live-tested in Apps Script. Use a separate test registry and test school first. Confirm the portal URL setting, approval/provisioning, activation redemption, tenant isolation, backups and restore before merging/deploying to production.
