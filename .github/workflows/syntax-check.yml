@@ -19,6 +19,7 @@ jobs:
         run: |
           node --check app.js
           node --check school-portal.js
+          node --check site.js
           node --test tests/backend-static.test.js
       - name: Check Apps Script source syntax
         run: |
