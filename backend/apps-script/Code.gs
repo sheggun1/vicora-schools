@@ -779,7 +779,8 @@ function updateSchoolPortalSlug_(principal,input){
  const url=buildSchoolFrontendUrl_(slug);if(!url)throw appError_('CONFIG_REQUIRED','Set VICORA_SCHOOL_FRONTEND_BASE_URL in Script Properties before configuring portal URLs.',409);
  sh.getRange(pos+1,slugCol+1).setValue(slug);sh.getRange(pos+1,urlCol+1).setValue(url);appendAudit_('SCHOOL_PORTAL_URL_UPDATED','SCHOOL',schoolId,'SUCCESS',{slug:slug},principal);return {schoolId:schoolId,slug:slug,frontendUrl:url};
 }
-\nfunction getSchoolManagementDetail_(schoolId) {
+
+function getSchoolManagementDetail_(schoolId) {
  const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
  if(!school)throw appError_('NOT_FOUND','School was not found.',404);
  const values=ss.getSheetByName('Subscriptions').getDataRange().getValues(),h=values[0].map(String);
