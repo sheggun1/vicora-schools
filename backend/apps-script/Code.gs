@@ -18,8 +18,8 @@ const VICORA_CONFIG = Object.freeze({
 /* ==================== Registry.gs ==================== */
 const REGISTRY_SCHEMA_VERSION='6';
 const REGISTRY_TABLES={
- Schools:['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
- SchoolApplications:['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
+ Schools:['school_id','legal_name','display_name','school_type','school_levels_json','contact_email,'contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
+ SchoolApplications:['application_id','requested_name','school_type','school_levels_json','applicant_name,'applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
  SchoolAdministrators:['administrator_id','school_id','user_id','role','status','created_at','name','email','password_salt','password_hash','password_iterations','updated_at','last_login_at'],
  Plans:['plan_id','name','description','status','billing_period','limits_json','created_at','updated_at'],
  Subscriptions:['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'],
@@ -68,8 +68,10 @@ function setupRegistrySchema(){
 }
 function seedFreePilotPlan_(){
  const ss=getRegistrySpreadsheet_(),plans=ss.getSheetByName('Plans'),pv=plans.getDataRange().getValues(),ph=pv[0].map(String),planId='plan_free_pilot',now=new Date().toISOString();
- const record={plan_id:planId,name:'Free Pilot',description:'Free starter plan for VICORA school onboarding.',status:'ACTIVE',billing_period:'FREE',limits_json:JSON.stringify({students:500}),created_at:now,updated_at:now};
+ const record={plan_id:planId,name:'Free Pilot',description:'Free starter plan for VICORA school onboarding.',status:'ACTIVE',billing_period:'FREE',limits_json:JSON.stringify({students:500,price:0,currency:'NGN'}),created_at:now,updated_at:now};
  if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===planId))plans.appendRow(ph.map(k=>record[k]===undefined?'':record[k]));
+ const starter=[{id:'plan_demo',name:'Demo',period:'DEMO',days:14,students:100,description:'14-day demo access'},{id:'plan_monthly',name:'Monthly',period:'MONTHLY',days:30,students:1000,description:'Monthly subscription plan'},{id:'plan_termly',name:'Termly',period:'TERMLY',days:90,students:1000,description:'Term-based subscription plan'},{id:'plan_yearly',name:'Yearly',period:'YEARLY',days:365,students:1000,description:'Annual subscription plan'}];
+ starter.forEach(p=>{if(!pv.slice(1).some(r=>String(r[ph.indexOf('plan_id')])===p.id)){const x={plan_id:p.id,name:p.name,description:p.description,status:'ACTIVE',billing_period:p.period,limits_json:JSON.stringify({students:p.students,price:0,currency:'NGN',durationDays:p.days}),created_at:now,updated_at:now};plans.appendRow(ph.map(k=>x[k]===undefined?'':x[k]));}});
  const catalogue=ss.getSheetByName('FeatureCatalogue'),cv=catalogue.getDataRange().getValues(),ch=cv[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
  for(let i=1;i<cv.length;i++){const id=String(cv[i][ch.indexOf('feature_id')]||'');if(!id)continue;const status=String(cv[i][ch.indexOf('implementation_status')]||'');
   if(status==='PLANNED'){catalogue.getRange(i+1,ch.indexOf('implementation_status')+1).setValue('AVAILABLE');catalogue.getRange(i+1,ch.indexOf('platform_enabled')+1).setValue(true);}
@@ -251,14 +253,16 @@ const ACTIVATION_KEY_HOURS = 72;
 function submitSchoolApplication_(input) {
   input = input || {};
   const name = requireText_(input.schoolName,'school name',180);
-  const type = requireText_(input.schoolType,'school type',40);
+  const levels=Array.isArray(input.schoolLevels)?Array.from(new Set(input.schoolLevels.map(x=>String(x).toUpperCase()))):[];
+  if(levels.length&&levels.some(x=>['NURSERY','PRIMARY','SECONDARY'].indexOf(x)<0))throw appError_('VALIDATION_ERROR','Invalid school levels.',422);
+  const type = levels.length?levels.join('_'):requireText_(input.schoolType,'school type',40);
   const applicant = requireText_(input.applicantName,'applicant name',120);
   const email = requireText_(input.applicantEmail,'applicant email',180).toLowerCase();
   const phone = requireText_(input.applicantPhone,'applicant phone',40);
   const region = requireText_(input.region || 'Nigeria','region',100);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError_('VALIDATION_ERROR','A valid applicant email is required.',422);
   if (!/^[0-9+() .-]{7,40}$/.test(phone)) throw appError_('VALIDATION_ERROR','A valid contact phone is required.',422);
-  if (['PRIMARY','SECONDARY','NURSERY_PRIMARY','COMBINED','OTHER'].indexOf(type) < 0)
+  if (!levels.length && ['PRIMARY','SECONDARY','NURSERY_PRIMARY','COMBINED','OTHER'].indexOf(type) < 0)
     throw appError_('VALIDATION_ERROR','Unsupported school type.',422);
 
   const lock=LockService.getScriptLock();
@@ -287,7 +291,7 @@ function submitSchoolApplication_(input) {
     const appId='app_'+Utilities.getUuid().replace(/-/g,'');
     const now=new Date().toISOString();
     const record={
-      application_id:appId,requested_name:name,school_type:type,applicant_name:applicant,
+      application_id:appId,requested_name:name,school_type:type,school_levels_json:JSON.stringify(levels),applicant_name:applicant,
       applicant_email:email,applicant_phone:phone,region:region,review_status:'PENDING',
       reviewed_by:'',reviewed_at:'',review_notes:'',resulting_school_id:'',created_at:now,
       idempotency_key:idempotencyKey
@@ -304,7 +308,7 @@ function listSchoolApplications_() {
   const values=sheet.getDataRange().getValues();
   if(values.length<2) return [];
   const headers=values[0].map(String);
-  const allowed=['application_id','requested_name','school_type','applicant_name','applicant_email','applicant_phone','region','review_status','reviewed_at','review_notes','resulting_school_id','created_at'];
+  const allowed=['application_id','requested_name','school_type','school_levels_json','applicant_name','applicant_email','applicant_phone','region','review_status','reviewed_at','review_notes','resulting_school_id','created_at'];
   return values.slice(1).filter(r=>r[0]).map(r=>{
     const item={}; allowed.forEach(k=>{const i=headers.indexOf(k);if(i>=0)item[k]=r[i];});return item;
   });
@@ -348,7 +352,7 @@ function reviewSchoolApplication_(principal,input) {
       const sh=schoolSheet.getRange(1,1,1,schoolSheet.getLastColumn()).getValues()[0].map(String);
       const school={
         school_id:schoolId,legal_name:row[ah.indexOf('requested_name')],display_name:row[ah.indexOf('requested_name')],
-        school_type:row[ah.indexOf('school_type')],contact_email:row[ah.indexOf('applicant_email')],
+        school_type:row[ah.indexOf('school_type')],school_levels_json:row[ah.indexOf('school_levels_json')]||'[]',contact_email:row[ah.indexOf('applicant_email')],
         contact_phone:row[ah.indexOf('applicant_phone')],status:'ACTIVATION_PENDING',
         created_at:now,updated_at:now,region:row[ah.indexOf('region')] || 'Nigeria',timezone:'Africa/Lagos'
       };
@@ -361,7 +365,10 @@ function reviewSchoolApplication_(principal,input) {
       const subscriptionId='sub_'+Utilities.getUuid().replace(/-/g,'');
       const subSheet=ss.getSheetByName('Subscriptions');
       const suh=subSheet.getRange(1,1,1,subSheet.getLastColumn()).getValues()[0].map(String);
-      const sub={subscription_id:subscriptionId,school_id:schoolId,plan_id:planId,status:'PENDING_ACTIVATION',starts_at:'',trial_ends_at:'',current_period_ends_at:'',grace_ends_at:'',suspended_at:'',cancelled_at:'',created_at:now,updated_at:now};
+      const planLimits=(()=>{try{return JSON.parse(String(plan[ph.indexOf('limits_json')]||'{}'));}catch(_){return {};}})();
+      const isDemo=String(plan[ph.indexOf('billing_period')]).toUpperCase()==='DEMO';
+      const demoEnd=isDemo?new Date(Date.now()+Math.max(1,Math.min(365,Number(planLimits.durationDays)||14))*86400000).toISOString():'';
+      const sub={subscription_id:subscriptionId,school_id:schoolId,plan_id:planId,status:isDemo?'TRIAL':'PENDING_ACTIVATION',starts_at:isDemo?now:'',trial_ends_at:demoEnd,current_period_ends_at:'',grace_ends_at:'',suspended_at:'',cancelled_at:'',created_at:now,updated_at:now};
       subSheet.appendRow(suh.map(k=>sub[k]===undefined?'':sub[k]));
       rawActivationKey=createActivationKey_();
       const keySheet=ss.getSheetByName('ActivationKeys');
@@ -459,7 +466,7 @@ function redeemActivationKey_(input) {
     const existingIndex=av.findIndex((r,i)=>i>0&&String(r[emailIndex]).toLowerCase()===email);
     const subs=ss.getSheetByName('Subscriptions'), subValues=subs.getDataRange().getValues(), subHeaders=subValues[0].map(String);
     const subIndex=subValues.findIndex((r,i)=>i>0&&String(r[subHeaders.indexOf('school_id')])===schoolId&&
-      ['PENDING_ACTIVATION','ACTIVE'].indexOf(String(r[subHeaders.indexOf('status')]))>=0);
+      ['PENDING_ACTIVATION','TRIAL','ACTIVE'].indexOf(String(r[subHeaders.indexOf('status')]))>=0);
     if(subIndex<1) throw appError_('CONFLICT','A pending or active school subscription was not found.',409);
     const subRow=subIndex+1, subStatus=String(subValues[subIndex][subHeaders.indexOf('status')]);
     const now=new Date().toISOString();
@@ -502,6 +509,8 @@ function redeemActivationKey_(input) {
     if(subStatus==='PENDING_ACTIVATION') {
       subs.getRange(subRow,subHeaders.indexOf('status')+1).setValue('ACTIVE');
       if(!subValues[subIndex][subHeaders.indexOf('starts_at')])subs.getRange(subRow,subHeaders.indexOf('starts_at')+1).setValue(now);
+      const planRows=ss.getSheetByName('Plans').getDataRange().getValues(),planHeaders=planRows[0].map(String),planRow=planRows.slice(1).find(r=>String(r[planHeaders.indexOf('plan_id')])===String(subValues[subIndex][subHeaders.indexOf('plan_id')]));
+      if(planRow){const period=String(planRow[planHeaders.indexOf('billing_period')]).toUpperCase(),days=period==='MONTHLY'?30:period==='TERMLY'?90:period==='YEARLY'||period==='ANNUAL'?365:0;if(days)subs.getRange(subRow,subHeaders.indexOf('current_period_ends_at')+1).setValue(new Date(Date.now()+days*86400000).toISOString());}
       subs.getRange(subRow,subHeaders.indexOf('updated_at')+1).setValue(now);
     }
     if(String(school[sh.indexOf('status')])!=='ACTIVE') {
@@ -661,8 +670,11 @@ function savePlan_(principal,input) {
  const status=String(input.status||'ACTIVE').toUpperCase();
  if(['ACTIVE','INACTIVE','ARCHIVED'].indexOf(status)<0)throw appError_('VALIDATION_ERROR','Invalid plan status.',422);
  const period=String(input.billingPeriod||'CUSTOM').toUpperCase();
- if(['MONTHLY','QUARTERLY','ANNUAL','CUSTOM','FREE'].indexOf(period)<0)throw appError_('VALIDATION_ERROR','Invalid billing period.',422);
+ if(['DEMO','MONTHLY','TERMLY','YEARLY','QUARTERLY','ANNUAL','CUSTOM','FREE'].indexOf(period)<0)throw appError_('VALIDATION_ERROR','Invalid billing period.',422);
  const limits=input.limits&&typeof input.limits==='object'?JSON.stringify(input.limits):'{}';
+ if(input.limits&&input.limits.durationDays!==undefined&&(!Number.isFinite(Number(input.limits.durationDays))||Number(input.limits.durationDays)<1||Number(input.limits.durationDays)>365))throw appError_('VALIDATION_ERROR','Plan duration must be between 1 and 365 days.',422);
+ if(input.limits&&input.limits.students!==undefined&&(!Number.isFinite(Number(input.limits.students))||Number(input.limits.students)<1))throw appError_('VALIDATION_ERROR','Student limit must be a positive number.',422);
+ if(input.limits&&input.limits.price!==undefined&&(!Number.isFinite(Number(input.limits.price))||Number(input.limits.price)<0))throw appError_('VALIDATION_ERROR','Price cannot be negative.',422);
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
   const sheet=getRegistrySpreadsheet_().getSheetByName('Plans'),values=sheet.getDataRange().getValues(),h=values[0].map(String);
