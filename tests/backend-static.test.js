@@ -18,3 +18,8 @@ test('approval returns portal URL and slug',()=>{assert.match(src,/portalUrl:pro
 test('setup seeds a Free Pilot plan',()=>{assert.match(src,/seedFreePilotPlan_\(\);/);assert.match(src,/function seedFreePilotPlan_\(/);});
 test('feature entitlement allows a supported active plan',()=>{const p={userId:'u',schoolId:'s',sessionValidated:true},f={implementation_status:'AVAILABLE',platform_enabled:true},sub={status:'ACTIVE'};assert.equal(context.testApi.evaluateFeatureAccess_(p,f,sub,true,null,new Date()).allowed,true);});
 test('feature access rejects planned capability',()=>{const p={userId:'u',schoolId:'s',sessionValidated:true},f={implementation_status:'PLANNED',platform_enabled:false},sub={status:'ACTIVE'};assert.equal(context.testApi.evaluateFeatureAccess_(p,f,sub,true,null,new Date()).allowed,false);});
+
+test('registry supports combined Nursery, Primary and Secondary school levels',()=>{assert.ok(context.testApi.REGISTRY_TABLES.Schools.includes('school_levels_json'));assert.ok(context.testApi.REGISTRY_TABLES.SchoolApplications.includes('school_levels_json'));assert.match(src,/schoolLevels/);});
+test('plan backend supports Demo, Monthly, Termly and Yearly billing cycles',()=>{assert.match(src,/\['DEMO','MONTHLY','TERMLY','YEARLY'/);assert.match(src,/trial_ends_at/);assert.match(src,/current_period_ends_at/);});
+test('starter plans are seeded for demo and recurring cycles',()=>{assert.match(src,/id:'plan_demo'/);assert.match(src,/id:'plan_monthly'/);assert.match(src,/id:'plan_termly'/);assert.match(src,/id:'plan_yearly'/);});
+test('application review endpoint supports both approve and reject decisions',()=>{assert.match(src,/\['APPROVE','REJECT'\]/);assert.match(src,/SCHOOL_APPLICATION_REJECTED/);});
