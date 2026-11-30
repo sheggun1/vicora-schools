@@ -2,6 +2,7 @@ name: VICORA Schools syntax check
 on:
   push:
     branches:
+      - main
       - integrate-school-tenant-portal
   pull_request:
     branches:
