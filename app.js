@@ -199,8 +199,8 @@ function renderSchools() {
       tr.append(td);
     });
     const action=document.createElement("td");
-    const b=document.createElement("button");b.className="row-action";b.textContent="View access";
-    b.onclick=()=>{selectedSchoolId=String(s.school_id||"");showView("features");loadSchoolFeatures();};
+    const b=document.createElement("button");b.className="row-action";b.textContent="Manage school";
+    b.onclick=()=>openSchoolManager(String(s.school_id||""));
     action.append(b);tr.append(action);body.append(tr);
   });
   if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No matching schools found in the live registry.";tr.append(td);body.append(tr);}
