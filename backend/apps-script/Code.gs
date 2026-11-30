@@ -75,7 +75,7 @@ function seedFreePilotPlan_(){
  const catalogue=ss.getSheetByName('FeatureCatalogue'),cv=catalogue.getDataRange().getValues(),ch=cv[0].map(String),ent=ss.getSheetByName('PlanFeatureEntitlements'),ev=ent.getDataRange().getValues(),eh=ev[0].map(String);
  for(let i=1;i<cv.length;i++){const id=String(cv[i][ch.indexOf('feature_id')]||'');if(!id)continue;const status=String(cv[i][ch.indexOf('implementation_status')]||'');
   if(status==='PLANNED'){catalogue.getRange(i+1,ch.indexOf('implementation_status')+1).setValue('AVAILABLE');catalogue.getRange(i+1,ch.indexOf('platform_enabled')+1).setValue(true);}
-  if(!ev.slice(1).some(r=>String(r[eh.indexOf('plan_id')])===planId&&String(r[eh.indexOf('feature_id')])===id)){const entRecord={plan_id:planId,feature_id:id,included:true,limits_json:'{}'};ent.appendRow(eh.map(k=>entRecord[k]===undefined?'':entRecord[k]));}
+  const entitlementPlanIds=[planId,'plan_demo','plan_monthly','plan_termly','plan_yearly'];entitlementPlanIds.forEach(pid=>{if(!ev.slice(1).some(r=>String(r[eh.indexOf('plan_id')])===pid&&String(r[eh.indexOf('feature_id')])===id)){const entRecord={plan_id:pid,feature_id:id,included:true,limits_json:'{}'};ent.appendRow(eh.map(k=>entRecord[k]===undefined?'':entRecord[k]));}});
  }
 }
 function getRegistrySpreadsheetId_(){const configured=PropertiesService.getScriptProperties().getProperty('VICORA_REGISTRY_SPREADSHEET_ID');return configured||VICORA_CONFIG.registrySpreadsheetId;}
