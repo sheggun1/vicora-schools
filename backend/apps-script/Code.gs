@@ -768,14 +768,25 @@ function readSchool_(ss,schoolId) {
 function rowObject_(headers,row) {const o={};headers.forEach((k,i)=>o[k]=row[i]);return o;}
 
 
-function getSchoolManagementDetail_(schoolId) {
+
+function updateSchoolPortalSlug_(principal,input){
+ requirePlatformRole_(principal);const schoolId=requireText_(input.schoolId,'school ID',100),slug=requireText_(input.slug,'portal slug',80).toLowerCase();
+ if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))throw appError_('VALIDATION_ERROR','Slug may contain lowercase letters, numbers, and hyphens only.',422);
+ const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===schoolId);
+ if(pos<1)throw appError_('NOT_FOUND','School not found.',404);
+ const slugCol=h.indexOf('frontend_slug'),urlCol=h.indexOf('frontend_url');if(slugCol<0||urlCol<0)throw appError_('SCHEMA_NOT_READY','Portal URL columns are missing; run schema setup.',409);
+ if(v.slice(1).some((r,i)=>i+1!==pos&&String(r[slugCol]).toLowerCase()===slug))throw appError_('CONFLICT','This portal slug is already in use by another school.',409);
+ const url=buildSchoolFrontendUrl_(slug);if(!url)throw appError_('CONFIG_REQUIRED','Set VICORA_SCHOOL_FRONTEND_BASE_URL in Script Properties before configuring portal URLs.',409);
+ sh.getRange(pos+1,slugCol+1).setValue(slug);sh.getRange(pos+1,urlCol+1).setValue(url);appendAudit_('SCHOOL_PORTAL_URL_UPDATED','SCHOOL',schoolId,'SUCCESS',{slug:slug},principal);return {schoolId:schoolId,slug:slug,frontendUrl:url};
+}
+\nfunction getSchoolManagementDetail_(schoolId) {
  const ss=getRegistrySpreadsheet_(),school=readSchool_(ss,schoolId);
  if(!school)throw appError_('NOT_FOUND','School was not found.',404);
  const values=ss.getSheetByName('Subscriptions').getDataRange().getValues(),h=values[0].map(String);
  const row=values.slice(1).filter(r=>String(r[h.indexOf('school_id')])===schoolId).sort((a,b)=>new Date(b[h.indexOf('created_at')]).getTime()-new Date(a[h.indexOf('created_at')]).getTime())[0];
  const sub=row?rowObject_(h,row):null;
  const plans=listPlans_(),plan=sub?plans.find(p=>String(p.plan_id)===String(sub.plan_id)):null;
- const safeSchool={};['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone'].forEach(k=>{if(school[k]!==undefined)safeSchool[k]=school[k];});
+ const safeSchool={};['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone','frontend_slug','frontend_url','operational_database_ref','storage_root_ref'].forEach(k=>{if(school[k]!==undefined)safeSchool[k]=school[k];});
  const safeSub=sub?{}:null;if(safeSub) ['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'].forEach(k=>{if(sub[k]!==undefined)safeSub[k]=sub[k];});
  return {school:safeSchool,subscription:safeSub,plan:plan?{planId:plan.plan_id,name:plan.name,status:plan.status}:null,
    featureAccess:listSchoolFeatureAccess_(schoolId)};
@@ -1165,7 +1176,7 @@ function doPost(e){
   if(action==='platform.plans.feature.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setPlanFeature_(principal,body)});}
   if(action==='platform.school.features.list'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:listSchoolFeatureAccess_(requireText_(body.schoolId,'school ID',100))});}
   if(action==='platform.school.features.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setSchoolFeatureAssignment_(principal,body)});}
-  if(action==='platform.school.get'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:getSchoolManagementDetail_(requireText_(body.schoolId,'school ID',100))});}
+  if(action==='platform.school.get'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:getSchoolManagementDetail_(requireText_(body.schoolId,'school ID',100))});}\n  if(action==='platform.school.portal.update'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:updateSchoolPortalSlug_(principal,body)});}
   if(action==='platform.school.provision'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:provisionSchoolTenantForAdmin_(body.schoolId)});}
   if(action==='platform.school.update'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:updateSchoolProfile_(principal,body)});}
   if(action==='platform.school.subscription.set'){requirePlatformRole_(principal);return jsonResponse_(200,{ok:true,data:setSchoolSubscriptionStatus_(principal,body)});}
