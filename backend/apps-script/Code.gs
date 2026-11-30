@@ -1103,7 +1103,7 @@ function getTenantOverview_(principal){
 
 /* School-specific static portal configuration helpers. */
 function schoolFrontendSlug_(name,schoolId){const base=String(name||'school').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'school';return base+'-'+String(schoolId||'').replace(/^sch_/,'').slice(0,8).toLowerCase();}
-function buildSchoolFrontendUrl_(slug){let base=String(PropertiesService.getScriptProperties().getProperty('VICORA_SCHOOL_FRONTEND_BASE_URL')||'').trim();if(base.endsWith('/'))base=base.slice(0,-1);return base&&slug?base+'?school='+encodeURIComponent(slug):'';}
+function buildSchoolFrontendUrl_(slug){let base=String(PropertiesService.getScriptProperties().getProperty('VICORA_SCHOOL_FRONTEND_BASE_URL')||'https://sheggun1.github.io/vicora-schools/school.html').trim();if(base.endsWith('/'))base=base.slice(0,-1);return base&&slug?base+'?school='+encodeURIComponent(slug):'';}
 function ensureSchoolFrontendConfig_(schoolId,schoolName){
  const ss=getRegistrySpreadsheet_(),sh=ss.getSheetByName('Schools'),v=sh.getDataRange().getValues(),h=v[0].map(String),pos=v.findIndex((r,i)=>i>0&&String(r[h.indexOf('school_id')])===String(schoolId));if(pos<1)throw appError_('NOT_FOUND','School not found for portal config.',404);
  const si=h.indexOf('frontend_slug'),ui=h.indexOf('frontend_url'),ci=h.indexOf('frontend_config_json');if([si,ui,ci].some(i=>i<0))throw appError_('SCHEMA_NOT_READY','Run setupRegistrySchema to add portal fields.',409);
