@@ -16,10 +16,10 @@ const VICORA_CONFIG = Object.freeze({
 });
 
 /* ==================== Registry.gs ==================== */
-const REGISTRY_SCHEMA_VERSION='6';
+const REGISTRY_SCHEMA_VERSION='7';
 const REGISTRY_TABLES={
- Schools:['school_id','legal_name','display_name','school_type','school_levels_json','contact_email,'contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
- SchoolApplications:['application_id','requested_name','school_type','school_levels_json','applicant_name,'applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
+ Schools:['school_id','legal_name','display_name','school_type','school_levels_json','contact_email','contact_phone','status','created_at','updated_at','operational_database_ref','storage_root_ref','region','timezone','deleted_at','frontend_slug','frontend_url','frontend_config_json'],
+ SchoolApplications:['application_id','requested_name','school_type','school_levels_json','applicant_name','applicant_email','applicant_phone','review_status','reviewed_by','reviewed_at','review_notes','resulting_school_id','approved_plan_id','created_at','region','idempotency_key'],
  SchoolAdministrators:['administrator_id','school_id','user_id','role','status','created_at','name','email','password_salt','password_hash','password_iterations','updated_at','last_login_at'],
  Plans:['plan_id','name','description','status','billing_period','limits_json','created_at','updated_at'],
  Subscriptions:['subscription_id','school_id','plan_id','status','starts_at','trial_ends_at','current_period_ends_at','grace_ends_at','suspended_at','cancelled_at','created_at','updated_at'],
