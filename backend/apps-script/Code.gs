@@ -352,7 +352,7 @@ function reviewSchoolApplication_(principal,input) {
       const sh=schoolSheet.getRange(1,1,1,schoolSheet.getLastColumn()).getValues()[0].map(String);
       const school={
         school_id:schoolId,legal_name:row[ah.indexOf('requested_name')],display_name:row[ah.indexOf('requested_name')],
-        school_type:row[ah.indexOf('school_type')],school_levels_json:row[ah.indexOf('school_levels_json')]||'[]',contact_email:row[ah.indexOf('applicant_email')],
+        school_type:row[ah.indexOf('school_type')],school_levels_json:row[ah.indexOf('school_levels_json')]||JSON.stringify(String(row[ah.indexOf('school_type')])==='NURSERY_PRIMARY'?['NURSERY','PRIMARY']:String(row[ah.indexOf('school_type')])==='PRIMARY'?['PRIMARY']:String(row[ah.indexOf('school_type')])==='SECONDARY'?['SECONDARY']:String(row[ah.indexOf('school_type')])==='COMBINED'?['NURSERY','PRIMARY','SECONDARY']:[]),contact_email:row[ah.indexOf('applicant_email')],
         contact_phone:row[ah.indexOf('applicant_phone')],status:'ACTIVATION_PENDING',
         created_at:now,updated_at:now,region:row[ah.indexOf('region')] || 'Nigeria',timezone:'Africa/Lagos'
       };
@@ -1190,7 +1190,7 @@ function listPlatformAudit_(requestedLimit){
 }
 function listSchools_(){
  const sheet=getRegistrySpreadsheet_().getSheetByName('Schools'),values=sheet.getDataRange().getValues();if(values.length<2)return [];
- const headers=values[0].map(String),fields=['school_id','legal_name','display_name','school_type','contact_email','contact_phone','status','created_at','updated_at','region','timezone'];
+ const headers=values[0].map(String),fields=['school_id','legal_name','display_name','school_type','school_levels_json','contact_email','contact_phone','status','created_at','updated_at','region','timezone'];
  return values.slice(1).filter(r=>r[0]).map(row=>{const item={};fields.forEach(h=>{const i=headers.indexOf(h);if(i>=0)item[h]=row[i];});return item;});
 }
 function jsonResponse_(status,body){return ContentService.createTextOutput(JSON.stringify({httpStatus:status,...body})).setMimeType(ContentService.MimeType.JSON);}
