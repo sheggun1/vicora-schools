@@ -218,19 +218,36 @@ function renderApplications(){
   if(String(a.review_status).toUpperCase()==="PENDING"){
    const box=document.createElement("div");box.className="application-review";
    const plan=document.createElement("select");plan.setAttribute("aria-label","Approval plan");
-   livePlans.filter(p=>String(p.status).toUpperCase()==="ACTIVE").forEach(p=>{const o=document.createElement("option");o.value=p.plan_id;o.textContent=p.name||p.plan_id;plan.append(o);});
-   const reason=document.createElement("input");reason.placeholder="Review note (required)";reason.maxLength=500;
+   livePlans.filter(p=>String(p.status).toUpperCase()==="ACTIVE").forEach(p=>{const o=document.createElement("option");o.value=p.plan_id;o.textContent=(p.name||p.plan_id)+" · "+(p.billing_period||"");plan.append(o);});
+   const reason=document.createElement("input");reason.placeholder="Review note (required)";reason.maxLength=500;reason.setAttribute("aria-label","Review note");
+   const feedback=document.createElement("span");feedback.className="application-feedback";feedback.setAttribute("role","status");
    const approve=document.createElement("button");approve.className="row-action";approve.textContent="Approve & provision";approve.disabled=!plan.options.length;
-   approve.onclick=async()=>{if(!reason.value.trim()){alert("Enter a review note.");return;}approve.disabled=true;try{const result=await api("platform.applications.review",{applicationId:a.application_id,decision:"APPROVE",planId:plan.value,reason:reason.value.trim()});const out=$("approvalResult");if(out){out.hidden=false;out.innerHTML="<strong>School approved and provisioned.</strong><p>Activation key (share securely with the school):</p><code>"+escapeHtml(result.activationKey||"No activation key returned")+"</code><p>School portal:</p><code>"+escapeHtml(result.portalUrl||"Portal URL not configured. Set VICORA_SCHOOL_FRONTEND_BASE_URL in Apps Script Script Properties.")+"</code><p>Portal URL may be empty until the static portal base URL is configured.</p>";}await loadPlatform();}catch(e){alert(e.message);approve.disabled=false;}};
-   const reject=document.createElement("button");reject.className="row-action";reject.textContent="Reject";reject.onclick=async()=>{if(!reason.value.trim()){alert("Enter a review note.");return;}reject.disabled=true;try{await api("platform.applications.review",{applicationId:a.application_id,decision:"REJECT",reason:reason.value.trim()});await loadPlatform();}catch(e){alert(e.message);reject.disabled=false;}};
-   box.append(plan,reason,approve,reject);review.append(box);
+   approve.onclick=async()=>{
+    if(!reason.value.trim()){feedback.textContent="Enter a review note before approving.";reason.focus();return;}
+    if(!plan.value){feedback.textContent="Create/activate a plan first.";return;}
+    approve.disabled=true;reject.disabled=true;feedback.textContent="Approving and provisioning school…";
+    try{const result=await api("platform.applications.review",{applicationId:a.application_id,decision:"APPROVE",planId:plan.value,reason:reason.value.trim()});const out=$("approvalResult");if(out){out.hidden=false;out.innerHTML="<strong>School approved and provisioned.</strong><p>Activation key (share securely with the school):</p><code>"+escapeHtml(result.activationKey||"No activation key returned")+"</code><p>Activation key expires: "+escapeHtml(result.activationKeyExpiresAt||"")+"</p><p>School portal:</p><code>"+escapeHtml(result.portalUrl||"Portal URL not configured. Set VICORA_SCHOOL_FRONTEND_BASE_URL in Apps Script Script Properties.")+"</code>";}feedback.textContent="Approved successfully.";await loadPlatform();}
+    catch(e){feedback.textContent="Approval failed: "+e.message;approve.disabled=false;reject.disabled=false;}
+   };
+   const reject=document.createElement("button");reject.className="row-action";reject.textContent="Reject";
+   reject.onclick=async()=>{
+    if(!reason.value.trim()){feedback.textContent="Enter a review note before rejecting.";reason.focus();return;}
+    approve.disabled=true;reject.disabled=true;feedback.textContent="Rejecting application…";
+    try{await api("platform.applications.review",{applicationId:a.application_id,decision:"REJECT",reason:reason.value.trim()});feedback.textContent="Application rejected.";await loadPlatform();}
+    catch(e){feedback.textContent="Rejection failed: "+e.message;approve.disabled=false;reject.disabled=false;}
+   };
+   box.append(plan,reason,approve,reject,feedback);review.append(box);
   }else review.textContent="Reviewed";
   tr.append(school,applicant,contact,status,review);body.append(tr);
  });
  if(!liveApplications.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No school applications yet.";tr.append(td);body.append(tr);}
- const form=$("schoolApplicationForm");if(form&&!form.dataset.bound){form.dataset.bound="1";form.onsubmit=async e=>{e.preventDefault();const btn=$("submitApplication"),status=$("applicationStatus");btn.disabled=true;status.textContent="Submitting application…";try{const data=Object.fromEntries(new FormData(form));data.idempotencyKey=crypto.randomUUID().replace(/-/g,"");const result=await api("applications.submit",data,false);status.textContent="Application submitted: "+result.applicationId+" · "+result.reviewStatus;form.reset();await loadPlatform();}catch(err){status.textContent=err.message;}finally{btn.disabled=false;}};}
+ const form=$("schoolApplicationForm");if(form&&!form.dataset.bound){form.dataset.bound="1";form.onsubmit=async e=>{
+  e.preventDefault();const btn=$("submitApplication"),status=$("applicationStatus");btn.disabled=true;status.textContent="Submitting application…";
+  try{const data=Object.fromEntries(new FormData(form));data.schoolLevels=Array.from(form.querySelectorAll('input[name="schoolLevels"]:checked')).map(c=>c.value);data.schoolType=data.schoolLevels.join("_")||"OTHER";data.idempotencyKey=crypto.randomUUID().replace(/-/g,"");const result=await api("applications.submit",data,false);status.textContent="Application submitted: "+result.applicationId+" · "+result.reviewStatus;form.reset();await loadPlatform();}
+  catch(err){status.textContent=err.message;}
+  finally{btn.disabled=false;}
+ };}
 }
-
 async function loadSchoolFeatures() {
   const list=$("featureList"); if(!list)return;
   if(!selectedSchoolId){list.textContent="Select a school from the registry to inspect its feature access.";return;}
@@ -259,20 +276,19 @@ function renderFeatures() {
   const hint=document.createElement("p");hint.className="table-note";hint.textContent="Choose “View access” beside a school in the registry to load its actual server-evaluated feature access.";
   list.append(hint);
 }
-function renderPlans() {
-  const section=$("view-plans");if(!section)return;
-  const old=section.querySelector(".live-plans");if(old)old.remove();
-  const wrap=document.createElement("div");wrap.className="live-plans";
-  if(!livePlans.length){const p=document.createElement("p");p.className="table-note";p.textContent="No plans are configured in the live registry yet.";wrap.append(p);}
-  livePlans.forEach(p=>{
-    const card=document.createElement("article");card.className="feature-row";
-    const info=document.createElement("div");info.className="feature-info";
-    const title=document.createElement("strong");title.textContent=p.name||p.plan_id;
-    const desc=document.createElement("p");desc.textContent=`${p.billing_period||"Custom"} · ${p.status||"Unknown"} · ${(p.features||[]).filter(x=>x.included).length} included features`;
-    info.append(title,desc);card.append(info);wrap.append(card);
+function renderPlans(){
+ const section=$("view-plans");if(!section)return;const list=$("livePlanList");
+ if(list){list.replaceChildren();if(!livePlans.length){const p=document.createElement("p");p.className="table-note";p.textContent="No plans configured yet.";list.append(p);}
+  livePlans.forEach(p=>{const card=document.createElement("article");card.className="live-plan-card";const info=document.createElement("div");const title=document.createElement("strong");title.textContent=p.name||p.plan_id;const details=document.createElement("small");let limits={};try{limits=JSON.parse(p.limits_json||"{}");}catch(_){}
+   const currency=limits.currency||"NGN",price=Number(limits.price||0),symbol=currency==="NGN"?"₦":currency+" ";details.textContent=(p.billing_period||"CUSTOM")+" · "+(p.status||"")+" · "+(limits.students||"—")+" students · "+(limits.durationDays?limits.durationDays+" days · ":"")+((p.features||[]).filter(f=>f.included).length)+" included features";
+   const priceEl=document.createElement("span");priceEl.className="plan-price";priceEl.textContent=price===0?"Free":symbol+price.toLocaleString();info.append(title,details);card.append(info,priceEl);
+   const edit=document.createElement("button");edit.className="row-action";edit.textContent="Edit plan";edit.onclick=()=>{const form=$("planForm");form.elements.planId.value=p.plan_id;form.elements.name.value=p.name||"";form.elements.billingPeriod.value=p.billing_period||"MONTHLY";form.elements.status.value=p.status||"ACTIVE";form.elements.description.value=p.description||"";form.elements.price.value=limits.price||0;form.elements.currency.value=limits.currency||"NGN";form.elements.students.value=limits.students||500;form.elements.durationDays.value=limits.durationDays||14;form.scrollIntoView({behavior:"smooth",block:"start"});};card.append(edit);list.append(card);
   });
-  section.append(wrap);
-  const empty=section.querySelector(".empty-state");if(empty)empty.hidden=livePlans.length>0;
+ }
+ const form=$("planForm");if(form&&!form.dataset.bound){form.dataset.bound="1";form.elements.planId.value="";form.onsubmit=async e=>{e.preventDefault();const button=$("savePlanButton"),status=$("planSaveStatus");button.disabled=true;status.textContent="Saving plan…";
+  try{const d=Object.fromEntries(new FormData(form));const limits={students:Number(d.students),price:Number(d.price),currency:d.currency};if(d.billingPeriod==="DEMO")limits.durationDays=Math.max(1,Math.min(365,Number(d.durationDays)||14));const saved=await api("platform.plans.save",{planId:d.planId||undefined,name:d.name.trim(),description:d.description||"",billingPeriod:d.billingPeriod,status:d.status,limits});status.textContent="Saved plan "+saved.name+" successfully.";form.reset();form.elements.planId.value="";form.elements.students.value="500";form.elements.price.value="0";form.elements.durationDays.value="14";await loadPlatform();}
+  catch(err){status.textContent="Plan save failed: "+err.message;}finally{button.disabled=false;}
+ };}
 }
 function renderAudit(audit) {
   const section=$("view-audit");if(!section)return;
