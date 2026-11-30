@@ -1207,3 +1207,10 @@ function listSchools_(){
  return values.slice(1).filter(r=>r[0]).map(row=>{const item={};fields.forEach(h=>{const i=headers.indexOf(h);if(i>=0)item[h]=row[i];});return item;});
 }
 function jsonResponse_(status,body){return ContentService.createTextOutput(JSON.stringify({httpStatus:status,...body})).setMimeType(ContentService.MimeType.JSON);}
+
+/** Run once from the Apps Script editor to authorize Drive folder creation. */
+function authorizeVICORADrive() {
+  const folder = DriveApp.createFolder('VICORA Temporary Authorization Test');
+  folder.setTrashed(true);
+  Logger.log('Google Drive authorization successful.');
+}
