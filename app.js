@@ -210,7 +210,7 @@ function renderApplications(){
  const body=$("applicationRows");if(!body)return;body.replaceChildren();
  liveApplications.forEach(a=>{
   const tr=document.createElement("tr");
-  const school=document.createElement("td");school.textContent=a.requested_name||"School application";
+  const school=document.createElement("td");school.textContent=a.requested_name||"School application";if(a.school_levels_json){try{const lev=JSON.parse(a.school_levels_json);if(Array.isArray(lev)&&lev.length){const small=document.createElement("small");small.textContent=lev.join(" + ");small.style.display="block";small.style.color="#64748b";school.append(small);}}catch(_){}}
   const applicant=document.createElement("td");applicant.textContent=a.applicant_name||"—";
   const contact=document.createElement("td");contact.textContent=(a.applicant_email||"")+" · "+(a.applicant_phone||"");
   const status=document.createElement("td");status.textContent=a.review_status||"UNKNOWN";
@@ -243,7 +243,7 @@ function renderApplications(){
  if(!liveApplications.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No school applications yet.";tr.append(td);body.append(tr);}
  const form=$("schoolApplicationForm");if(form&&!form.dataset.bound){form.dataset.bound="1";form.onsubmit=async e=>{
   e.preventDefault();const btn=$("submitApplication"),status=$("applicationStatus");btn.disabled=true;status.textContent="Submitting application…";
-  try{const data=Object.fromEntries(new FormData(form));data.schoolLevels=Array.from(form.querySelectorAll('input[name="schoolLevels"]:checked')).map(c=>c.value);data.schoolType=data.schoolLevels.join("_")||"OTHER";data.idempotencyKey=crypto.randomUUID().replace(/-/g,"");const result=await api("applications.submit",data,false);status.textContent="Application submitted: "+result.applicationId+" · "+result.reviewStatus;form.reset();await loadPlatform();}
+  try{const data=Object.fromEntries(new FormData(form));data.schoolLevels=Array.from(form.querySelectorAll('input[name="schoolLevels"]:checked')).map(c=>c.value);if(!data.schoolLevels.length){status.textContent="Select at least one school level (Nursery, Primary or Secondary).";btn.disabled=false;return;}data.schoolType=data.schoolLevels.join("_");data.idempotencyKey=crypto.randomUUID().replace(/-/g,"");const result=await api("applications.submit",data,false);status.textContent="Application submitted: "+result.applicationId+" · "+result.reviewStatus;form.reset();await loadPlatform();}
   catch(err){status.textContent=err.message;}
   finally{btn.disabled=false;}
  };}
