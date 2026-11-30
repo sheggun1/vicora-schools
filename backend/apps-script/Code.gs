@@ -159,7 +159,7 @@ function resetSuperAdminPassword() {
  if(resetKey.length<32)throw new Error('Set VICORA_SUPER_ADMIN_RESET_KEY to a unique secret of at least 32 characters.');
  if(newPassword.length<14||newPassword.length>256)throw new Error('VICORA_SUPER_ADMIN_RESET_PASSWORD must be 14–256 characters.');
  const email=String(props.getProperty('VICORA_SUPER_ADMIN_EMAIL')||'').trim().toLowerCase();
- if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw new Error('Existing Super Admin email is missing or invalid; recovery will not alter it.');
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error('Existing Super Admin email is missing or invalid; recovery will not alter it.');
  const salt=randomToken_(),hash=pbkdf2_(newPassword,salt,AUTH_ITERATIONS);
  props.setProperties({VICORA_SUPER_ADMIN_PASSWORD_HASH:hash,VICORA_SUPER_ADMIN_PASSWORD_SALT:salt,VICORA_SUPER_ADMIN_PASSWORD_ITERATIONS:String(AUTH_ITERATIONS)});
  props.deleteProperty('VICORA_SUPER_ADMIN_RESET_KEY');
