@@ -497,7 +497,9 @@ function redeemActivationKey_(input) {
     // If the key was already consumed, return success only when all activation
     // records agree. This makes a lost HTTP response safe to retry.
     if(record[kh.indexOf('used_at')]) {
-      if(String(school[sh.indexOf('status')])!=='ACTIVE'||subStatus!=='ACTIVE')
+      const trialExpiry=new Date(subValues[subIndex][subHeaders.indexOf('trial_ends_at')]||'').getTime();
+      const trialActive=subStatus==='TRIAL'&&Number.isFinite(trialExpiry)&&trialExpiry>Date.now();
+      if(String(school[sh.indexOf('status')])!=='ACTIVE'||(subStatus!=='ACTIVE'&&!trialActive))
         throw appError_('CONFLICT','Activation is partially complete and requires administrator reconciliation.',409);
       return {schoolId:schoolId,schoolName:String(school[sh.indexOf('display_name')]),administratorUserId:userId,status:'ACTIVE',alreadyActivated:true};
     }
