@@ -51,7 +51,7 @@ function websiteManager(){
  f.elements.programmes.value=lines(w.programmes);f.elements.news.value=lines(w.news);f.elements.gallery.value=lines(w.gallery);f.elements.published.checked=w.published===true;
  f.onsubmit=async e=>{e.preventDefault();const btn=document.getElementById("saveWebsite"),status=document.getElementById("websiteStatus");btn.disabled=true;status.textContent="Saving…";try{
   const fd=new FormData(f),website={};["tagline","heroTitle","heroText","heroImage","about","mission","vision","admission","address","phone","email","facebook","instagram"].forEach(k=>website[k]=fd.get(k));
-  ["programmes","news","gallery"].forEach(k=>website[k]=String(fd.get(k)||"").split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean));website.published=f.elements.published.checked;
+  ["programmes","news","gallery"].forEach(k=>website[k]=String(fd.get(k)||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean));website.published=f.elements.published.checked;
   const saved=await api("school.frontend.settings.update",{portalTitle:config.portalTitle,logoUrl:config.logoUrl,primaryColor:config.primaryColor,accentColor:config.accentColor,website});config.website=saved.website||website;status.textContent="Website saved. "+(website.published?"It is published.":"It is saved as a draft.");toast("Website updated.");
  }catch(err){status.textContent="Save failed: "+err.message;}finally{btn.disabled=false;}
  };
