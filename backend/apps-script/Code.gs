@@ -415,7 +415,7 @@ function recoverSchoolApplication_(principal,input){
   const set=(field,value)=>{const ix=ah.indexOf(field);if(ix>=0)apps.getRange(pos+1,ix+1).setValue(value);};
   set('review_status','APPROVED');set('reviewed_by',principal.userId);set('reviewed_at',now);set('review_notes',reason);
   appendAudit_('SCHOOL_APPLICATION_RECOVERED','APPLICATION',applicationId,'SUCCESS',{schoolId:schoolId,planId:planId,provisioning:provisioning.status},principal);
-  return {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawKey,activationKeyExpiresAt:expires,provisioning:provisioning.status};
+  return {applicationId:applicationId,schoolId:schoolId,status:'ACTIVATION_PENDING',activationKey:rawKey,activationKeyExpiresAt:expires,provisioning:provisioning.status,portalUrl:provisioning.frontendUrl};
  }finally{lock.releaseLock();}
 }
 function createActivationKey_() {
