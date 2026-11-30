@@ -8,6 +8,14 @@
 
 <style>
 .live-applications-panel{padding:20px}.application-form{border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin:16px 0}.application-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.application-grid label{display:grid;gap:5px;font-size:.88rem;font-weight:600}.application-grid input,.application-grid select{padding:10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}.application-form button{margin-top:14px}.application-review{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.application-review select,.application-review input{padding:7px;border:1px solid #cbd5e1;border-radius:7px}.approval-result{margin-top:14px;padding:14px;border:1px solid #b6d7c6;border-radius:12px;background:#f0fdf4;overflow-wrap:anywhere}.approval-result code{display:block;margin:8px 0;padding:8px;background:white;border-radius:7px}.table-note{color:#64748b;font-size:.85rem}@media(max-width:700px){.application-grid{grid-template-columns:1fr}}
+</style><style>
+.level-select{grid-column:1/-1;border:1px solid #cbd5e1;border-radius:10px;padding:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.level-select legend{font-weight:700;padding:0 5px}.level-select legend span{font-weight:400;color:#64748b;font-size:.85em}
+.level-select label{display:flex!important;align-items:center;gap:7px;font-weight:600}.level-select input{width:auto}.level-select small{width:100%;color:#64748b}
+.live-plan-card{padding:14px;border:1px solid #e2e8f0;border-radius:12px;margin:10px 0;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.live-plan-card strong{font-size:1rem}.live-plan-card small{display:block;color:#64748b;margin-top:4px}.live-plan-card .plan-price{font-weight:800}
+.application-review{align-items:stretch}.application-review button{cursor:pointer}.application-review button:disabled{opacity:.55;cursor:not-allowed}
+.application-feedback{font-size:.85rem;min-width:100%;color:#b45309}
 </style></head>
 <body><div class="app-shell">
 <aside class="sidebar" id="sidebar">
@@ -50,7 +58,7 @@
 <form id="schoolApplicationForm" class="application-form">
 <div class="application-grid">
 <label>School name<input name="schoolName" required maxlength="180" placeholder="Full school name"></label>
-<label>School type<select name="schoolType" required><option value="">Select type</option><option value="PRIMARY">Primary</option><option value="SECONDARY">Secondary</option><option value="NURSERY_PRIMARY">Nursery &amp; Primary</option><option value="COMBINED">Combined</option><option value="OTHER">Other</option></select></label>
+<fieldset class="level-select"><legend>School levels <span>(select all that apply)</span></legend><label><input type="checkbox" name="schoolLevels" value="NURSERY"> Nursery</label><label><input type="checkbox" name="schoolLevels" value="PRIMARY"> Primary</label><label><input type="checkbox" name="schoolLevels" value="SECONDARY"> Secondary (JSS &amp; SSS)</label><small>All selected levels will share one school account, admin, database and portal.</small></fieldset>
 <label>Applicant name<input name="applicantName" required maxlength="120"></label>
 <label>Applicant email<input name="applicantEmail" type="email" required maxlength="180"></label>
 <label>Phone<input name="applicantPhone" required maxlength="40"></label>
@@ -74,7 +82,7 @@
 
 <section class="page-content alternate-view" id="view-plans" hidden>
 <p class="eyebrow">SUBSCRIPTION GOVERNANCE</p><h1>Plans &amp; access</h1><p class="intro">Define plan entitlements independently from each school's individual feature assignments.</p>
-<div class="empty-state"><span>▣</span><h2>Plan administration is the next backend milestone</h2><p>Plan limits, subscription lifecycle, grace periods and exceptional grants will be stored and enforced server-side. No payment provider is connected.</p></div>
+<section class="panel live-applications-panel"><div class="panel-heading"><div><p class="eyebrow">PLAN BUILDER</p><h3>Create or update a plan</h3><p class="panel-copy">Set demo duration, billing cycle, price, student limit and feature entitlements.</p></div></div><form id="planForm" class="application-form"><div class="application-grid"><label>Plan name<input name="name" required maxlength="100" placeholder="e.g. Demo, Monthly"></label><label>Billing cycle<select name="billingPeriod" required><option value="DEMO">Demo (free, limited duration)</option><option value="MONTHLY">Monthly</option><option value="TERMLY">Termly</option><option value="YEARLY">Yearly</option></select></label><label>Price<input name="price" type="number" min="0" step="0.01" value="0" required></label><label>Currency<select name="currency"><option value="NGN">NGN ₦</option><option value="USD">USD $</option></select></label><label>Student limit<input name="students" type="number" min="1" value="500" required></label><label>Duration days (Demo only)<input name="durationDays" type="number" min="1" max="365" value="14"></label><label>Plan status<select name="status"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label><label>Description<input name="description" maxlength="500" placeholder="Short plan description"></label></div><button class="primary-button" id="savePlanButton" type="submit">Save plan</button><p id="planSaveStatus" class="table-note"></p></form></section><section class="panel live-applications-panel"><div class="panel-heading"><div><p class="eyebrow">AVAILABLE PLANS</p><h3>Plans &amp; access</h3></div></div><div id="livePlanList"></div></section>
 </section>
 <section class="page-content alternate-view" id="view-audit" hidden>
 <p class="eyebrow">ACCOUNTABILITY</p><h1>Audit trail</h1><p class="intro">Privileged changes must be traceable to an authenticated administrator.</p>
